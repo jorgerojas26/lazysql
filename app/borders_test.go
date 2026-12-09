@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/jorgerojas26/lazysql/commands"
 	"github.com/rivo/tview"
+
+	"github.com/jorgerojas26/lazysql/commands"
 )
 
 func restoreBorders(t *testing.T) {
