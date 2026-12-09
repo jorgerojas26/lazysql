@@ -2,16 +2,19 @@ package app
 
 import "github.com/gdamore/tcell/v2"
 
-// pasteNewlineScreen reports line feeds inside a bracketed paste as Enter.
+// pasteNewlineScreen reports line feeds inside a bracketed paste as Enter and
+// folds "\r\n" into a single line break.
 //
 // While collecting a paste, the pinned tview keeps only KeyRune, KeyEnter
 // and KeyTab, so the KeyCtrlJ that tcell reports for "\n" is dropped and a
-// multi-line paste arrives as a single line. tview fixed this upstream in
+// multi-line paste arrives as a single line. tview fixed that upstream in
 // 2a2df46, but upgrading tview first needs lazysql's focus handling ported
-// to tview's new focus notifications. Drop this wrapper once tview is
-// upgraded.
+// to tview's new focus notifications. Upstream does not fold "\r\n", so the
+// fold has to survive the upgrade even when the KeyCtrlJ conversion becomes
+// redundant.
 type pasteNewlineScreen struct {
 	tcell.Screen
+	// SetScreen drops the error from Init, so Init keeps it for the caller.
 	initErr error
 	pasting bool
 	afterCR bool
@@ -32,10 +35,7 @@ func (s *pasteNewlineScreen) PollEvent() tcell.Event {
 			s.pasting = e.Start()
 			s.afterCR = false
 		case *tcell.EventKey:
-			if !s.pasting {
-				break
-			}
-			if e.Key() == tcell.KeyCtrlJ {
+			if s.pasting && e.Key() == tcell.KeyCtrlJ {
 				if s.afterCR {
 					// "\r\n" is a single line break.
 					s.afterCR = false
@@ -43,15 +43,16 @@ func (s *pasteNewlineScreen) PollEvent() tcell.Event {
 				}
 				return tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)
 			}
-			s.afterCR = e.Key() == tcell.KeyEnter
+			s.afterCR = s.pasting && e.Key() == tcell.KeyEnter
 		}
 		return ev
 	}
 }
 
 // UseTerminal gives the app a terminal screen that keeps line breaks in
-// pasted text. Call it right before Run; tests set simulation screens
-// instead.
+// pasted text. Call it once, before Run; tests set simulation screens
+// instead. Mouse and paste reporting are enabled here because tview only
+// enables them on screens it creates itself.
 func (a *Application) UseTerminal() error {
 	screen, err := tcell.NewScreen()
 	if err != nil {
@@ -62,7 +63,6 @@ func (a *Application) UseTerminal() error {
 	if s.initErr != nil {
 		return s.initErr
 	}
-	// tview only enables these on screens it creates itself.
 	s.EnableMouse()
 	s.EnablePaste()
 	return nil

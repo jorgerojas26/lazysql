@@ -103,10 +103,11 @@ func main() {
 		filepath.Join(filepath.Dir(defaultConfigPath), "telemetry.toml"),
 		*noTelemetry || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())),
 		startupMode, telemetry.DistributionChannel(distribution))
-	err = app.App.UseTerminal()
-	if err == nil {
-		err = app.App.Run(components.WithUpdates(mainPages, version), *configFile)
+	if err = app.App.UseTerminal(); err != nil {
+		stopTelemetry()
+		log.Fatalf("Error starting terminal: %v", err)
 	}
+	err = app.App.Run(components.WithUpdates(mainPages, version), *configFile)
 	stopTelemetry()
 	if err != nil {
 		log.Fatalf("Error running app: %v", err)
