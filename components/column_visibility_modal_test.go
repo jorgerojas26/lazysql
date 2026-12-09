@@ -61,6 +61,12 @@ func TestColumnVisibilityModalKeyboard(t *testing.T) {
 	if picker.visibleCount() != 3 || len(picker.hidden) != 0 {
 		t.Fatal("Show all should include columns outside the search")
 	}
+	for _, want := range []tview.Primitive{picker.search, picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton, picker.list} {
+		modalKey(picker, tcell.KeyTab, 0)
+		if app.App.GetFocus() != want {
+			t.Fatalf("Tab should focus %T, got %T", want, app.App.GetFocus())
+		}
+	}
 	for _, key := range []rune{'n', 'N'} {
 		picker.showAll()
 		modalKey(picker, tcell.KeyRune, key)
@@ -181,6 +187,12 @@ func TestColumnVisibilityModalMouseAndCompactLayout(t *testing.T) {
 	if !consumed || picker.visibleCount() != 4 {
 		t.Fatal("clicks outside the panel should not reach the underlying table")
 	}
+	noneX, noneY, _, _ := picker.noneButton.GetRect()
+	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(noneX+1, noneY, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
+	if picker.visibleCount() != 0 || applied {
+		t.Fatal("None button should clear every checkbox without applying")
+	}
+	picker.showAll()
 	x, y, _, _ := picker.list.GetInnerRect()
 	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(x+2, y+1, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !picker.hidden["secret[red]name"] || applied {
