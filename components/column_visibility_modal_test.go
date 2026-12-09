@@ -260,7 +260,7 @@ func TestColumnVisibilityModalCompactFooter(t *testing.T) {
 	if height > len(picker.columns)+5 {
 		t.Fatalf("modal uses %d rows for %d columns; footer should need only two rows", height, len(picker.columns))
 	}
-	if picker.status.GetText(false) != "Space toggle · / find" {
+	if picker.status.GetText(false) != "Space toggle · A all · N none" {
 		t.Fatalf("expected one short hint line, got %q", picker.status.GetText(false))
 	}
 	if !strings.Contains(picker.panel.GetTitle(), "3/3 visible") {

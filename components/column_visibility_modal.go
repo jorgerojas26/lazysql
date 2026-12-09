@@ -200,7 +200,7 @@ func (picker *ColumnVisibilityModal) updateStatus() {
 		title += " · " + picker.tableName
 	}
 	picker.panel.SetTitle(tview.Escape(title + " "))
-	picker.status.SetTextColor(app.Styles.TertiaryTextColor).SetText("Space toggle · / find")
+	picker.status.SetTextColor(app.Styles.TertiaryTextColor).SetText("Space toggle · A all · N none")
 }
 
 func (picker *ColumnVisibilityModal) toggle(index int) {
