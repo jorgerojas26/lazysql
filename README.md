@@ -327,7 +327,7 @@ The default style is `auto`: normal panels use single lines and focused panels u
 
 Press `Ctrl+B` to cycle `auto` → `single` → `double` and save the style. Press `Ctrl+G` to open the border color picker. Use `Tab` to switch between normal and focused borders, arrows or `j`/`k` to preview preset colors, `h` to enter a color name or hex value, `r` or `Ctrl+R` to restore theme colors, `Enter` to save, and `Esc` or `q` to cancel. A reset in a local `.lazysql.toml` saves an empty color value to override a global custom color.
 
-Changing the theme keeps explicitly configured border colors and style. If a color is omitted or reset, the new theme supplies it. Choosing a theme also preserves existing `[theme.Colors]` overrides.
+Changing the theme keeps explicitly configured border colors and style. If a color is omitted or reset, the new theme supplies it.
 
 ### Local Configuration
 

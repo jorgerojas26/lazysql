@@ -471,25 +471,11 @@ func marshalConnectionConfig(connection models.Connection) (map[string]any, erro
 // SaveThemePreset writes the preset to the local config when one is in use,
 // otherwise to the global config.
 func (c *Config) SaveThemePreset(preset string) error {
-	if _, err := NewTheme(ThemeConfig{Preset: preset}); err != nil {
+	theme := &ThemeConfig{Preset: preset}
+	if err := saveConfigKey(c.activeConfigFile(), "theme", theme); err != nil {
 		return err
 	}
-	table, err := readConfigTable(c.activeConfigFile())
-	if err != nil {
-		return err
-	}
-	theme, _ := table["theme"].(map[string]any)
-	if theme == nil {
-		theme = map[string]any{}
-	}
-	theme["Preset"] = preset
-	if err := saveConfigTable(c.activeConfigFile(), table, "theme", theme); err != nil {
-		return err
-	}
-	if c.Theme == nil {
-		c.Theme = &ThemeConfig{}
-	}
-	c.Theme.Preset = preset
+	c.Theme = theme
 	return nil
 }
 
