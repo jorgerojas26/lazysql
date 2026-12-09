@@ -226,6 +226,7 @@ func (picker *ColumnVisibilityModal) hideAll() {
 	for _, name := range picker.columns {
 		picker.hidden[name] = true
 	}
+	picker.list.SetCurrentItem(0)
 	picker.fillList()
 }
 

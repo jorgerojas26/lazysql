@@ -271,3 +271,15 @@ func TestColumnVisibilityModalCompactFooter(t *testing.T) {
 		t.Fatal("title should reflect draft visibility changes")
 	}
 }
+
+func TestColumnVisibilityModalNoneResetsCursor(t *testing.T) {
+	previous := app.App.GetFocus()
+	t.Cleanup(func() { app.App.SetFocus(previous) })
+	picker := NewColumnVisibilityModal([]string{"id", "name", "email"}, nil, func(_ []string) error { return nil }, func() {})
+	app.App.SetFocus(picker.list)
+	picker.list.SetCurrentItem(2)
+	modalKey(picker, tcell.KeyRune, 'n')
+	if picker.visibleCount() != 0 || picker.list.GetCurrentItem() != 0 {
+		t.Fatal("None should clear every checkbox and move the cursor to the first column")
+	}
+}
