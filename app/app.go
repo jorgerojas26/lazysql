@@ -154,20 +154,62 @@ func (a *Application) getOnThemePickerRequest() func() {
 func (a *Application) SetOnBorderPickerRequest(fn func())     { a.onBorderPickerRequest = fn }
 func (a *Application) SetOnBorderStyleChange(fn func(string)) { a.onBorderStyleChange = fn }
 
-// A user binding in any group takes priority over the default border keys.
-func (a *Application) borderShortcutReserved(event *tcell.EventKey, selected commands.Command) bool {
+// globalShortcut returns the application-level command this event triggers.
+// A key bound in [keymap] wins over the default shortcuts: Global bindings run
+// here, bindings from other groups stay with the focused view.
+func (a *Application) globalShortcut(event *tcell.EventKey) commands.Command {
+	ownedByView := false
 	for group, bindings := range a.config.Keymaps {
-		for name, keyName := range bindings {
-			if strings.EqualFold(group, GlobalGroup) && name == selected.String() {
+		for commandName, keyName := range bindings {
+			key, err := parseKeyString(keyName)
+			if err != nil || !key.Matches(event) {
 				continue
 			}
-			key, err := parseKeyString(keyName)
-			if err == nil && ((event.Key() == tcell.KeyRune && key.Char == event.Rune()) || (event.Key() != tcell.KeyRune && key.Code == event.Key())) {
-				return true
+			if !strings.EqualFold(group, GlobalGroup) {
+				ownedByView = true
+				continue
+			}
+			if bind, ok := findBinding(Keymaps.Global, commandName); ok && isGlobalShortcut(bind.Cmd) {
+				return bind.Cmd
 			}
 		}
 	}
+	if ownedByView {
+		return commands.Noop
+	}
+	if action := Keymaps.Resolve(event); isGlobalShortcut(action) {
+		return action
+	}
+	return commands.Noop
+}
+
+func isGlobalShortcut(cmd commands.Command) bool {
+	switch cmd {
+	case commands.CheckForUpdates, commands.ThemePicker, commands.BorderStyle, commands.BorderPicker:
+		return true
+	}
 	return false
+}
+
+func (a *Application) runGlobalShortcut(cmd commands.Command) {
+	switch cmd {
+	case commands.CheckForUpdates:
+		if a.OnUpdateRequest != nil {
+			a.OnUpdateRequest()
+		}
+	case commands.ThemePicker:
+		if fn := a.getOnThemePickerRequest(); fn != nil {
+			fn()
+		}
+	case commands.BorderStyle:
+		if a.onBorderStyleChange != nil {
+			a.onBorderStyleChange(NextBorderStyle(a.BorderConfig().Style))
+		}
+	case commands.BorderPicker:
+		if a.onBorderPickerRequest != nil {
+			a.onBorderPickerRequest()
+		}
+	}
 }
 
 // register listens for interrupt and termination signals to
@@ -202,30 +244,8 @@ func (a *Application) register() {
 			requestQuit()
 			return nil
 		}
-		if Keymaps.Resolve(event) == commands.CheckForUpdates {
-			if a.OnUpdateRequest != nil {
-				a.OnUpdateRequest()
-			}
-			return nil
-		}
-		if Keymaps.Resolve(event) == commands.ThemePicker {
-			if fn := a.getOnThemePickerRequest(); fn != nil {
-				fn()
-			}
-			return nil
-		}
-		if action := Keymaps.Resolve(event); action == commands.BorderStyle || action == commands.BorderPicker {
-			if a.borderShortcutReserved(event, action) {
-				return event
-			}
-			if action == commands.BorderStyle {
-				style := NextBorderStyle(a.BorderConfig().Style)
-				if a.onBorderStyleChange != nil {
-					a.onBorderStyleChange(style)
-				}
-			} else if a.onBorderPickerRequest != nil {
-				a.onBorderPickerRequest()
-			}
+		if action := a.globalShortcut(event); action != commands.Noop {
+			a.runGlobalShortcut(action)
 			return nil
 		}
 		return event

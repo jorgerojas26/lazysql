@@ -223,6 +223,16 @@ func parseKeyString(s string) (Key, error) {
 	return Key{}, fmt.Errorf("unknown key: %s", s)
 }
 
+// findBinding returns the bind for a command name in group.
+func findBinding(group Map, commandName string) (Bind, bool) {
+	for _, bind := range group {
+		if bind.Cmd.String() == commandName {
+			return bind, true
+		}
+	}
+	return Bind{}, false
+}
+
 func setBindings(bindings map[string]string, group Map, groupName string) (Map, error) {
 	for cmdName, keyStr := range bindings {
 		key, err := parseKeyString(keyStr)
@@ -259,20 +269,7 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 			if err != nil {
 				return err
 			}
-			// Explicit global bindings take precedence over untouched defaults
-			// when both resolve to the same key.
-			prioritized := make(Map, 0, len(updated))
-			for _, bind := range updated {
-				if _, ok := bindings[bind.Cmd.String()]; ok {
-					prioritized = append(prioritized, bind)
-				}
-			}
-			for _, bind := range updated {
-				if _, ok := bindings[bind.Cmd.String()]; !ok {
-					prioritized = append(prioritized, bind)
-				}
-			}
-			Keymaps.Global = prioritized
+			Keymaps.Global = updated
 			continue
 		}
 

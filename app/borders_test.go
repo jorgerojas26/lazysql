@@ -8,8 +8,6 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-
-	"github.com/jorgerojas26/lazysql/commands"
 )
 
 func restoreBorders(t *testing.T) {
@@ -287,12 +285,13 @@ func TestBorderShortcutsRespectCustomBindings(t *testing.T) {
 	if styleCalls != 1 || pickerCalls != 1 {
 		t.Fatal("border handlers ran despite custom shortcuts")
 	}
-	// An explicitly remapped global command must also win over a new default.
+	// An explicitly remapped global command must also win over the new defaults.
+	updateCalls := 0
+	previousUpdate := App.OnUpdateRequest
+	t.Cleanup(func() { App.OnUpdateRequest = previousUpdate })
+	App.OnUpdateRequest = func() { updateCalls++ }
 	App.config.Keymaps = map[string]map[string]string{"Global": {"CheckForUpdates": "Ctrl-G"}}
-	if err := ApplyKeymapConfig(App.config.Keymaps); err != nil {
-		t.Fatal(err)
-	}
-	if got := Keymaps.Resolve(ctrlG); got != commands.CheckForUpdates {
-		t.Fatalf("Ctrl+G resolves to %s, want CheckForUpdates", got)
+	if App.GetInputCapture()(ctrlG) != nil || updateCalls != 1 || pickerCalls != 1 {
+		t.Fatalf("Ctrl+G ran updates=%d picker=%d, want updates=1 picker=1", updateCalls, pickerCalls)
 	}
 }
