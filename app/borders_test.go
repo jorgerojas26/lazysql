@@ -272,16 +272,16 @@ func TestBorderShortcutsRespectCustomBindings(t *testing.T) {
 	styleCalls, pickerCalls := 0, 0
 	App.SetOnBorderStyleChange(func(string) { styleCalls++ })
 	App.SetOnBorderPickerRequest(func() { pickerCalls++ })
-	ctrlB := tcell.NewEventKey(tcell.KeyCtrlB, 0, tcell.ModCtrl)
+	ctrlL := tcell.NewEventKey(tcell.KeyCtrlL, 0, tcell.ModCtrl)
 	ctrlG := tcell.NewEventKey(tcell.KeyCtrlG, 0, tcell.ModCtrl)
-	if App.GetInputCapture()(ctrlB) != nil || App.GetInputCapture()(ctrlG) != nil {
+	if App.GetInputCapture()(ctrlL) != nil || App.GetInputCapture()(ctrlG) != nil {
 		t.Fatal("default border shortcuts were forwarded")
 	}
 	if styleCalls != 1 || pickerCalls != 1 {
 		t.Fatalf("default shortcut calls = %d, %d", styleCalls, pickerCalls)
 	}
-	App.config.Keymaps = map[string]map[string]string{"Home": {"SwitchToEditorView": "Ctrl-B", "SearchGlobal": "Ctrl-G"}}
-	if App.GetInputCapture()(ctrlB) == nil || App.GetInputCapture()(ctrlG) == nil {
+	App.config.Keymaps = map[string]map[string]string{"Home": {"SwitchToEditorView": "Ctrl-L", "SearchGlobal": "Ctrl-G"}}
+	if App.GetInputCapture()(ctrlL) == nil || App.GetInputCapture()(ctrlG) == nil {
 		t.Fatal("custom shortcut was consumed")
 	}
 	if styleCalls != 1 || pickerCalls != 1 {

@@ -325,7 +325,7 @@ focus_color = "#38BDF8"   # optional
 
 The default style is `auto`: normal panels use single lines and focused panels use double lines, as in earlier LazySQL versions. `single` and `double` use that line style for both states. Focus remains visible through the existing selection and focus colors. Omitting a color uses the active theme; colors accept the same names, `#RRGGBB` values, and `default` value as `[theme.Colors]`. `none` is not supported because borders reserve space used by tables, titles, and navigation.
 
-Press `Ctrl+B` to cycle `auto` → `single` → `double` and save the style. Press `Ctrl+G` to open the border color picker. Use `Tab` to switch between normal and focused borders, arrows or `j`/`k` to preview preset colors, `h` to enter a color name or hex value, `r` or `Ctrl+R` to restore theme colors, `Enter` to save, and `Esc` or `q` to cancel. A reset in a local `.lazysql.toml` saves an empty color value to override a global custom color.
+Press `Ctrl+L` to cycle `auto` → `single` → `double` and save the style. Press `Ctrl+G` to open the border color picker. Use `Tab` to switch between normal and focused borders, arrows or `j`/`k` to preview preset colors, `h` to enter a color name or hex value, `r` or `Ctrl+R` to restore theme colors, `Enter` to save, and `Esc` or `q` to cancel. A reset in a local `.lazysql.toml` saves an empty color value to override a global custom color.
 
 Changing the theme keeps explicitly configured border colors and style. If a color is omitted or reset, the new theme supplies it.
 
@@ -363,7 +363,7 @@ Environment variables (`${env:VAR_NAME}`) work in local config files just like i
 
 Note: Changes made from the UI only update the setting that changed and keep the rest of the target file. Connections you add, edit or delete are saved to the local `.lazysql.toml` if it defines `[[database]]`, otherwise to the global config file. A theme picked with `Ctrl+T` is saved to the local `.lazysql.toml` when one is found, otherwise to the global config file. Comments in a file are not kept when lazysql saves it.
 
-Border changes use the same local-first save location. If `Ctrl+B` or `Ctrl+G` is already assigned to another command in your custom keymap, that binding takes priority. You can remap `BorderStyle` and `BorderPicker` in `[keymap.Global]`.
+Border changes use the same local-first save location. If `Ctrl+L` or `Ctrl+G` is already assigned to another command in your custom keymap, that binding takes priority. You can remap `BorderStyle` and `BorderPicker` in `[keymap.Global]`.
 
 For example, to use function keys instead:
 
@@ -797,7 +797,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 | Default Key | Command | Description |
 | --- | --- | --- |
 | Ctrl-T | ThemePicker | Choose color theme |
-| Ctrl-B | BorderStyle | Cycle border line style |
+| Ctrl-L | BorderStyle | Cycle border line style |
 | Ctrl-G | BorderPicker | Choose normal and focused border colors |
 | F10 | CheckForUpdates | Check for updates |
 

@@ -60,7 +60,7 @@ const (
 var Keymaps = KeymapSystem{
 	Global: Map{
 		Bind{Key: Key{Code: tcell.KeyCtrlT}, Cmd: cmd.ThemePicker, Description: "Choose color theme"},
-		Bind{Key: Key{Code: tcell.KeyCtrlB}, Cmd: cmd.BorderStyle, Description: "Cycle border style"},
+		Bind{Key: Key{Code: tcell.KeyCtrlL}, Cmd: cmd.BorderStyle, Description: "Cycle border style"},
 		Bind{Key: Key{Code: tcell.KeyCtrlG}, Cmd: cmd.BorderPicker, Description: "Choose border colors"},
 		Bind{Key: Key{Code: tcell.KeyF10}, Cmd: cmd.CheckForUpdates, Description: "Check for updates / upgrade LazySQL"},
 	},
