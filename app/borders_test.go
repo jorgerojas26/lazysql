@@ -165,6 +165,41 @@ func TestFocusedTableGridUsesFocusColorWithMatchingThemeColors(t *testing.T) {
 	}
 }
 
+func TestDefaultBordersKeepTableColorsWithoutScreenPass(t *testing.T) {
+	restoreBorders(t)
+	if err := App.PreviewBorders(BorderConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := TableBorderMarker(true); got != Styles.PrimaryTextColor {
+		t.Fatalf("focused marker = %v, want the theme primary text color", got)
+	}
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(14, 5)
+	table := tview.NewTable().SetBorders(true)
+	table.SetCell(0, 0, tview.NewTableCell("a"))
+	table.SetCell(0, 1, tview.NewTableCell("b"))
+	table.SetBordersColor(TableBorderMarker(true))
+	table.SetRect(0, 0, 14, 5)
+	table.Draw(screen)
+	for y := 0; y < 5; y++ {
+		for x := 0; x < 14; x++ {
+			ch, _, style, _ := screen.GetContent(x, y)
+			if ch != '─' {
+				continue
+			}
+			if fg, _, _ := style.Decompose(); fg != Styles.PrimaryTextColor {
+				t.Fatalf("default table border color = %v, want %v", fg, Styles.PrimaryTextColor)
+			}
+			return
+		}
+	}
+	t.Fatal("no table border drawn")
+}
+
 func TestBorderConfigLocalPrecedenceAndSavePreservesConnections(t *testing.T) {
 	restoreBorders(t)
 	global := "[[database]]\nName = 'prod'\nURL = 'postgres://${env:DB_PASS}@host/db'\n\n[borders]\nstyle = 'double'\nnormal_color = '#6B7280'\n\n[other]\nkeep = true\n"

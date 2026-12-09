@@ -22,12 +22,23 @@ var tableNormalMarker = tcell.NewHexColor(0x010203)
 var tableFocusMarker = tcell.NewHexColor(0x040506)
 
 // TableBorderMarker lets tables retain their focus role even when a theme uses
-// the same color for borders and text.
+// the same color for borders and text. Without border customization the theme
+// colors are already correct, so the screen pass can be skipped.
 func TableBorderMarker(focused bool) tcell.Color {
+	if !bordersCustomized() {
+		if focused {
+			return Styles.PrimaryTextColor
+		}
+		return Styles.InverseTextColor
+	}
 	if focused {
 		return tableFocusMarker
 	}
 	return tableNormalMarker
+}
+
+func bordersCustomized() bool {
+	return activeBorders != BorderConfig{Style: "auto"}
 }
 
 func normalizeBorders(cfg BorderConfig) (BorderConfig, error) {
@@ -122,6 +133,9 @@ func NextBorderStyle(style string) string {
 // normal/focus runes remain the source of focus information even when
 // both states are displayed with the same line style.
 func drawBorders(screen tcell.Screen) {
+	if !bordersCustomized() {
+		return
+	}
 	cfg := activeBorders
 	normalColor, focusColor := tcell.ColorDefault, tcell.ColorDefault
 	if cfg.NormalColor != "" {
