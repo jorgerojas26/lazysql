@@ -32,9 +32,14 @@ func TestColumnVisibilityModalKeyboard(t *testing.T) {
 	}
 	modalKey(picker, tcell.KeyRune, 'j')
 	modalKey(picker, tcell.KeyRune, ' ')
-	if picker.hidden["name"] || !strings.Contains(picker.status.GetText(false), "at least one") {
-		t.Fatal("last visible column must remain checked")
+	if picker.visibleCount() != 0 {
+		t.Fatal("last visible column should be uncheckable in the draft")
 	}
+	modalKey(picker, tcell.KeyEnter, 0)
+	if applied != nil || !strings.Contains(picker.status.GetText(false), "at least one") {
+		t.Fatal("Apply must require at least one visible column")
+	}
+	modalKey(picker, tcell.KeyRune, ' ')
 	modalKey(picker, tcell.KeyRune, '/')
 	if app.App.GetFocus() != picker.search {
 		t.Fatal("/ should focus search")
@@ -55,6 +60,24 @@ func TestColumnVisibilityModalKeyboard(t *testing.T) {
 	modalKey(picker, tcell.KeyRune, 'A')
 	if picker.visibleCount() != 3 || len(picker.hidden) != 0 {
 		t.Fatal("Show all should include columns outside the search")
+	}
+	for _, want := range []tview.Primitive{picker.search, picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton, picker.list} {
+		modalKey(picker, tcell.KeyTab, 0)
+		if app.App.GetFocus() != want {
+			t.Fatalf("Tab should focus %T, got %T", want, app.App.GetFocus())
+		}
+	}
+	for _, key := range []rune{'n', 'N'} {
+		picker.showAll()
+		modalKey(picker, tcell.KeyRune, key)
+		if picker.visibleCount() != 0 || !reflect.DeepEqual(applied, []string{"id"}) {
+			t.Fatal("None should deselect all columns outside the search without applying")
+		}
+	}
+	modalKey(picker, tcell.KeyRune, ' ')
+	modalKey(picker, tcell.KeyEnter, 0)
+	if !reflect.DeepEqual(applied, []string{"id", "name"}) {
+		t.Fatalf("Apply after None = %v, want [id name]", applied)
 	}
 	modalKey(picker, tcell.KeyEscape, 0)
 	if !canceled {
@@ -133,7 +156,7 @@ func TestColumnVisibilityModalMouseAndCompactLayout(t *testing.T) {
 		picker.SetRect(0, 0, size[0], size[1])
 		picker.Draw(screen)
 		text := simulationText(screen)
-		if !strings.Contains(text, "[✓]") || !strings.Contains(text, "secret[red]name") || !strings.Contains(text, "All (A)") || !strings.Contains(text, "Cancel") {
+		if !strings.Contains(text, "[✓]") || !strings.Contains(text, "secret[red]name") || !strings.Contains(text, "All (A)") || !strings.Contains(text, "None (N)") || !strings.Contains(text, "Cancel") {
 			t.Fatalf("missing modal controls at %v:\n%s", size, text)
 		}
 		x, y, width, height := picker.panel.GetRect()
@@ -141,16 +164,41 @@ func TestColumnVisibilityModalMouseAndCompactLayout(t *testing.T) {
 			t.Fatalf("modal not compact and contained: (%d,%d,%d,%d) in %v", x, y, width, height, size)
 		}
 	}
+	for _, size := range [][2]int{{40, 16}, {44, 16}, {48, 16}} {
+		screen.SetSize(size[0], size[1])
+		screen.Clear()
+		picker.SetRect(0, 0, size[0], size[1])
+		picker.Draw(screen)
+		text := simulationText(screen)
+		for _, label := range []string{"All (A)", "None (N)", "Apply ↵", "Cancel Esc"} {
+			if !strings.Contains(text, label) {
+				t.Fatalf("missing %q at %v:\n%s", label, size, text)
+			}
+		}
+		innerX, _, innerWidth, _ := picker.panel.GetInnerRect()
+		for _, button := range []*tview.Button{picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton} {
+			buttonX, buttonY, buttonWidth, _ := button.GetRect()
+			if buttonWidth <= 0 || buttonX < innerX || buttonX+buttonWidth > innerX+innerWidth || buttonY < 0 {
+				t.Fatalf("buttons must stay inside the panel at %v: (%d,%d,%d)", size, buttonX, buttonY, buttonWidth)
+			}
+		}
+	}
 	consumed, _ := picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(0, 0, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !consumed || picker.visibleCount() != 4 {
 		t.Fatal("clicks outside the panel should not reach the underlying table")
 	}
+	noneX, noneY, _, _ := picker.noneButton.GetRect()
+	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(noneX+1, noneY, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
+	if picker.visibleCount() != 0 || applied {
+		t.Fatal("None button should clear every checkbox without applying")
+	}
+	picker.showAll()
 	x, y, _, _ := picker.list.GetInnerRect()
 	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(x+2, y+1, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !picker.hidden["secret[red]name"] || applied {
 		t.Fatal("clicking a checkbox should toggle draft visibility")
 	}
-	apply := picker.focusable[3]
+	apply := picker.applyButton
 	x, y, _, _ = apply.GetRect()
 	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(x+1, y, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !applied {
@@ -212,7 +260,7 @@ func TestColumnVisibilityModalCompactFooter(t *testing.T) {
 	if height > len(picker.columns)+5 {
 		t.Fatalf("modal uses %d rows for %d columns; footer should need only two rows", height, len(picker.columns))
 	}
-	if picker.status.GetText(false) != "Space toggle · / find" {
+	if picker.status.GetText(false) != "Space toggle · A all · N none" {
 		t.Fatalf("expected one short hint line, got %q", picker.status.GetText(false))
 	}
 	if !strings.Contains(picker.panel.GetTitle(), "3/3 visible") {
@@ -221,5 +269,31 @@ func TestColumnVisibilityModalCompactFooter(t *testing.T) {
 	picker.toggle(0)
 	if !strings.Contains(picker.panel.GetTitle(), "2/3 visible") {
 		t.Fatal("title should reflect draft visibility changes")
+	}
+}
+
+func TestColumnVisibilityModalNoneResetsCursor(t *testing.T) {
+	previous := app.App.GetFocus()
+	t.Cleanup(func() { app.App.SetFocus(previous) })
+	picker := NewColumnVisibilityModal([]string{"id", "name", "email"}, nil, func(_ []string) error { return nil }, func() {})
+	app.App.SetFocus(picker.list)
+	picker.list.SetCurrentItem(2)
+	modalKey(picker, tcell.KeyRune, 'n')
+	if picker.visibleCount() != 0 || picker.list.GetCurrentItem() != 0 {
+		t.Fatal("None should clear every checkbox and move the cursor to the first column")
+	}
+}
+
+func TestColumnVisibilityModalAppliesWithoutColumns(t *testing.T) {
+	called := false
+	var applied []string
+	picker := NewColumnVisibilityModal(nil, nil, func(hidden []string) error {
+		called = true
+		applied = hidden
+		return nil
+	}, func() {})
+	picker.apply()
+	if !called || len(applied) != 0 {
+		t.Fatal("a picker without columns should apply the empty selection")
 	}
 }

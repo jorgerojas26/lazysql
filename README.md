@@ -559,10 +559,13 @@ in the pagination bar. A compact picker lets you choose which columns to show:
 - **Space** or click a column to toggle its checkbox.
 - **↑/↓** or **j/k** to move; **/** to find a column by name.
 - **A** or **All** to restore every column, including those outside the search.
+- **N** or **None** to clear every checkbox, then pick the few columns you want.
 - **Enter** or **Apply** to save; **Esc** or **Cancel** to discard changes.
 - **Tab / Shift+Tab** to move between the list, search, and buttons.
 
-At least one column stays visible. The footer shows how many columns are hidden.
+Applying requires at least one visible column. The picker title shows how many
+are visible and the records footer how many are hidden. On wide tables, `V` →
+`N` → **Space** on the columns you want → `Enter` narrows the view quickly.
 Choices are remembered across restarts for each connection, database, and table,
 including schema-qualified table names. New columns are visible by default.
 
