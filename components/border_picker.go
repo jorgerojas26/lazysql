@@ -87,7 +87,7 @@ func NewBorderPicker(onClose func()) *BorderPicker {
 		p.save(onClose)
 	})
 	p.list.SetDoneFunc(func() {
-		_ = app.App.PreviewBorders(p.original)
+		p.restoreColors()
 		onClose()
 		if p.previous != nil {
 			app.App.SetFocus(p.previous)
@@ -118,17 +118,6 @@ func NewBorderPicker(onClose func()) *BorderPicker {
 			app.App.SetFocus(p.list)
 		}
 	})
-	p.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Key() == tcell.KeyEscape && app.App.GetFocus() != p.input {
-			_ = app.App.PreviewBorders(p.original)
-			onClose()
-			if p.previous != nil {
-				app.App.SetFocus(p.previous)
-			}
-			return nil
-		}
-		return event
-	})
 	content := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(p.list, 0, 1, true).
 		AddItem(p.input, 1, 0, false).
@@ -141,7 +130,16 @@ func NewBorderPicker(onClose func()) *BorderPicker {
 	return p
 }
 
+// restoreColors keeps the style, which Ctrl+L owns, and returns the colors to
+// the ones the picker found on open.
+func (p *BorderPicker) restoreColors() {
+	cfg := app.App.BorderConfig()
+	cfg.NormalColor, cfg.FocusColor = p.original.NormalColor, p.original.FocusColor
+	_ = app.App.PreviewBorders(cfg)
+}
+
 func (p *BorderPicker) setSelected(value string) {
+	p.working = app.App.BorderConfig()
 	if value == "" {
 		p.working.NormalColor, p.working.FocusColor = "", ""
 	} else if p.focusColor {

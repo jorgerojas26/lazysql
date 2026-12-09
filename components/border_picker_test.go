@@ -30,3 +30,20 @@ func TestBorderPickerPreviewsBothTargetsAndReset(t *testing.T) {
 		t.Fatalf("reset preview = %+v", got)
 	}
 }
+
+func TestBorderPickerCancelKeepsStyleChangedWhileOpen(t *testing.T) {
+	previous := app.App.BorderConfig()
+	t.Cleanup(func() { _ = app.App.PreviewBorders(previous) })
+	if err := app.App.PreviewBorders(app.BorderConfig{Style: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	picker := NewBorderPicker(func() {})
+	picker.list.SetCurrentItem(1)
+	if err := app.App.PreviewBorders(app.BorderConfig{Style: "single", NormalColor: "#6B7280"}); err != nil {
+		t.Fatal(err)
+	}
+	picker.list.InputHandler()(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone), func(tview.Primitive) {})
+	if got := app.App.BorderConfig(); got.Style != "single" || got.NormalColor != "" {
+		t.Fatalf("cancel = %+v, want the style kept and the colors restored", got)
+	}
+}
