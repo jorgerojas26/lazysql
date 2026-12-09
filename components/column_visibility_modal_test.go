@@ -167,7 +167,7 @@ func TestColumnVisibilityModalMouseAndCompactLayout(t *testing.T) {
 	if !picker.hidden["secret[red]name"] || applied {
 		t.Fatal("clicking a checkbox should toggle draft visibility")
 	}
-	apply := picker.focusable[4]
+	apply := picker.applyButton
 	x, y, _, _ = apply.GetRect()
 	picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(x+1, y, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !applied {

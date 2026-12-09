@@ -13,16 +13,20 @@ import (
 
 type ColumnVisibilityModal struct {
 	*tview.Flex
-	panel     *tview.Flex
-	list      *tview.List
-	search    *tview.InputField
-	status    *tview.TextView
-	tableName string
-	columns   []string
-	hidden    map[string]bool
-	filtered  []string
-	focusable []tview.Primitive
-	onApply   func([]string) error
+	panel        *tview.Flex
+	list         *tview.List
+	search       *tview.InputField
+	status       *tview.TextView
+	allButton    *tview.Button
+	noneButton   *tview.Button
+	applyButton  *tview.Button
+	cancelButton *tview.Button
+	tableName    string
+	columns      []string
+	hidden       map[string]bool
+	filtered     []string
+	focusable    []tview.Primitive
+	onApply      func([]string) error
 }
 
 func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) error, onCancel func()) *ColumnVisibilityModal {
@@ -95,19 +99,19 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 		return event
 	})
 
-	all := tview.NewButton("All (A)").SetSelectedFunc(picker.showAll)
-	none := tview.NewButton("None (N)").SetSelectedFunc(picker.hideAll)
-	apply := tview.NewButton("Apply ↵").SetSelectedFunc(picker.apply)
-	cancel := tview.NewButton("Cancel Esc").SetSelectedFunc(onCancel)
+	picker.allButton = tview.NewButton("All (A)").SetSelectedFunc(picker.showAll)
+	picker.noneButton = tview.NewButton("None (N)").SetSelectedFunc(picker.hideAll)
+	picker.applyButton = tview.NewButton("Apply ↵").SetSelectedFunc(picker.apply)
+	picker.cancelButton = tview.NewButton("Cancel Esc").SetSelectedFunc(onCancel)
 	buttons := tview.NewFlex().
 		AddItem(nil, 0, 1, false).
-		AddItem(all, 9, 0, false).
+		AddItem(picker.allButton, 9, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(none, 10, 0, false).
+		AddItem(picker.noneButton, 10, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(apply, 9, 0, false).
+		AddItem(picker.applyButton, 9, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(cancel, 12, 0, false).
+		AddItem(picker.cancelButton, 12, 0, false).
 		AddItem(nil, 0, 1, false)
 	picker.panel.Box = tview.NewBox()
 	picker.panel.SetBorder(true).SetBorderColor(app.Styles.PrimaryTextColor).SetBorderPadding(0, 0, 1, 1)
@@ -117,7 +121,7 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 		AddItem(picker.status, 1, 0, false).
 		AddItem(buttons, 1, 0, false)
 	picker.AddItem(picker.panel, 0, 1, true)
-	picker.focusable = []tview.Primitive{picker.list, picker.search, all, none, apply, cancel}
+	picker.focusable = []tview.Primitive{picker.list, picker.search, picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton}
 	picker.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
 		case tcell.KeyEscape:
