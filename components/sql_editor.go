@@ -1599,17 +1599,17 @@ func (e *SQLEditor) drawAutocomplete(screen tcell.Screen, x, y, width, height in
 			if py == 0 || py == popupHeight-1 || px == 0 || px == popupWidth-1 {
 				ch := ' '
 				if py == 0 && px == 0 {
-					ch = tcell.RuneULCorner
+					ch = tview.Borders.TopLeft
 				} else if py == 0 && px == popupWidth-1 {
-					ch = tcell.RuneURCorner
+					ch = tview.Borders.TopRight
 				} else if py == popupHeight-1 && px == 0 {
-					ch = tcell.RuneLLCorner
+					ch = tview.Borders.BottomLeft
 				} else if py == popupHeight-1 && px == popupWidth-1 {
-					ch = tcell.RuneLRCorner
+					ch = tview.Borders.BottomRight
 				} else if py == 0 || py == popupHeight-1 {
-					ch = tcell.RuneHLine
+					ch = tview.Borders.Horizontal
 				} else if px == 0 || px == popupWidth-1 {
-					ch = tcell.RuneVLine
+					ch = tview.Borders.Vertical
 				}
 				screen.SetContent(sx, sy, ch, nil, borderStyle)
 				continue

@@ -23,6 +23,7 @@ type Config struct {
 	Connections     []models.Connection                       `toml:"database"`
 	Keymaps         models.KeymapConfig                       `toml:"keymap"`
 	Theme           *ThemeConfig                              `toml:"theme,omitempty"`
+	Borders         *BorderConfig                             `toml:"borders,omitempty"`
 	HiddenColumns   map[string]map[string]map[string][]string `toml:"hidden_columns,omitempty"`
 }
 
@@ -222,6 +223,13 @@ func LoadConfig(configFile string) error {
 		themeConfig = *App.config.Theme
 	}
 	if err := ApplyTheme(themeConfig); err != nil {
+		return err
+	}
+	borderConfig := BorderConfig{}
+	if App.config.Borders != nil {
+		borderConfig = *App.config.Borders
+	}
+	if err := ApplyBorders(borderConfig.Style); err != nil {
 		return err
 	}
 

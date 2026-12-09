@@ -312,6 +312,17 @@ Keys for `[theme.Colors]`:
 | `SQLKeyword`, `SQLString`, `SQLNumber`, `SQLComment`, `SQLFunction`, `SQLOperator`, `SQLType`, `SQLBoolean`, `SQLParameter` | SQL syntax highlighting |
 | `JSONKey`, `JSONString`, `JSONBoolean`, `JSONNull`, `JSONNumber` | JSON viewer |
 
+### Borders
+
+`[borders] style` picks the line set used by every panel, table and dialog:
+
+```toml
+[borders]
+style = "single"  # auto, single, or double
+```
+
+`auto` is the default and keeps the original look: normal panels use single lines and focused panels use double lines. `single` and `double` use that line style for both states, so the line-style focus cue disappears; the views that recolor their border on focus (results table, schema tree, home) still show it. Border colors always follow the active theme, including after a theme switch, so `[theme.Colors] Border` is the way to change them. `none` is not supported because borders reserve space used by tables, titles, and navigation.
+
 ### Local Configuration
 
 You can place a `.lazysql.toml` file in your project directory (next to your `.git` folder) to override the global configuration for that project. This is useful for defining project-specific database connections or settings.
@@ -326,6 +337,7 @@ lazysql searches for `.lazysql.toml` by walking up from the current working dire
 | `[[database]]` | Replace — local connections completely replace global connections |
 | `[keymap.*]` | Deep merge — local keybindings override global ones for the same command |
 | `[theme]` | Deep merge — a local `Preset` or color overrides the global one, other colors are kept |
+| `[borders]` | Deep merge — a local `style` overrides the global one |
 
 **Example `.lazysql.toml`:**
 
@@ -767,6 +779,13 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 
 ### Default Keybindings
 
+#### Global
+
+| Default Key | Command | Description |
+| --- | --- | --- |
+| Ctrl-T | ThemePicker | Choose color theme |
+| F10 | CheckForUpdates | Check for updates |
+
 #### Home
 
 | Default Key | Command | Description |
@@ -865,7 +884,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 | E | ExportCSV | Export to CSV |
 | e | OpenCellInExternalEditor | Edit cell in external editor |
 
-> `Enter` (`ForeignKeyJump`) only applies on the record tab (`1`) of a table view. It is part of the `Table` group, so it can be remapped like any other keybinding: `[keymap.Table] ForeignKeyJump = "Ctrl-G"`.
+> `Enter` (`ForeignKeyJump`) only applies on the record tab (`1`) of a table view. It is part of the `Table` group, so it can be remapped like any other keybinding: `[keymap.Table] ForeignKeyJump = "Ctrl-]"`.
 
 #### Editor
 
