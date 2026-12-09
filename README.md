@@ -323,7 +323,7 @@ normal_color = "#6B7280"  # optional
 focus_color = "#38BDF8"   # optional
 ```
 
-The default style is `auto`: normal panels use single lines and focused panels use double lines, as in earlier LazySQL versions. `single` and `double` use that line style for both states. Focus remains visible through the existing selection and focus colors. Omitting a color uses the active theme; colors accept the same names, `#RRGGBB` values, and `default` value as `[theme.Colors]`. `none` is not supported because borders reserve space used by tables, titles, and navigation.
+The default style is `auto`: normal panels use single lines and focused panels use double lines, as in earlier LazySQL versions. `single` and `double` use that line style for both states, which removes the line-style focus cue, so pair them with `focus_color` or rely on the views that recolor their border when focused. Omitting a color uses the active theme; colors accept the same names, `#RRGGBB` values, and `default` value as `[theme.Colors]`. `none` is not supported because borders reserve space used by tables, titles, and navigation.
 
 Press `Ctrl+L` to cycle `auto` → `single` → `double` and save the style. Press `Ctrl+G` to open the border color picker. Use `Tab` to switch between normal and focused borders, arrows or `j`/`k` to preview preset colors, `h` to enter a color name or hex value, `r` or `Ctrl+R` to restore theme colors, `Enter` to save, and `Esc` or `q` to cancel. A reset in a local `.lazysql.toml` saves an empty color value to override a global custom color.
 
