@@ -158,6 +158,25 @@ func TestColumnVisibilityModalMouseAndCompactLayout(t *testing.T) {
 			t.Fatalf("modal not compact and contained: (%d,%d,%d,%d) in %v", x, y, width, height, size)
 		}
 	}
+	for _, size := range [][2]int{{40, 16}, {44, 16}, {48, 16}} {
+		screen.SetSize(size[0], size[1])
+		screen.Clear()
+		picker.SetRect(0, 0, size[0], size[1])
+		picker.Draw(screen)
+		text := simulationText(screen)
+		for _, label := range []string{"All (A)", "None (N)", "Apply ↵", "Cancel Esc"} {
+			if !strings.Contains(text, label) {
+				t.Fatalf("missing %q at %v:\n%s", label, size, text)
+			}
+		}
+		innerX, _, innerWidth, _ := picker.panel.GetInnerRect()
+		for _, button := range []*tview.Button{picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton} {
+			buttonX, buttonY, buttonWidth, _ := button.GetRect()
+			if buttonWidth <= 0 || buttonX < innerX || buttonX+buttonWidth > innerX+innerWidth || buttonY < 0 {
+				t.Fatalf("buttons must stay inside the panel at %v: (%d,%d,%d)", size, buttonX, buttonY, buttonWidth)
+			}
+		}
+	}
 	consumed, _ := picker.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(0, 0, tcell.Button1, tcell.ModNone), func(p tview.Primitive) { app.App.SetFocus(p) })
 	if !consumed || picker.visibleCount() != 4 {
 		t.Fatal("clicks outside the panel should not reach the underlying table")

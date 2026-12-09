@@ -103,16 +103,10 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 	picker.noneButton = tview.NewButton("None (N)").SetSelectedFunc(picker.hideAll)
 	picker.applyButton = tview.NewButton("Apply ↵").SetSelectedFunc(picker.apply)
 	picker.cancelButton = tview.NewButton("Cancel Esc").SetSelectedFunc(onCancel)
-	buttons := tview.NewFlex().
-		AddItem(nil, 0, 1, false).
-		AddItem(picker.allButton, 9, 0, false).
-		AddItem(nil, 1, 0, false).
-		AddItem(picker.noneButton, 10, 0, false).
-		AddItem(nil, 1, 0, false).
-		AddItem(picker.applyButton, 9, 0, false).
-		AddItem(nil, 1, 0, false).
-		AddItem(picker.cancelButton, 12, 0, false).
-		AddItem(nil, 0, 1, false)
+	buttons := tview.NewFlex()
+	for _, button := range []*tview.Button{picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton} {
+		buttons.AddItem(button, 0, tview.TaggedStringWidth(button.GetLabel()), false)
+	}
 	picker.panel.Box = tview.NewBox()
 	picker.panel.SetBorder(true).SetBorderColor(app.Styles.PrimaryTextColor).SetBorderPadding(0, 0, 1, 1)
 	picker.panel.
