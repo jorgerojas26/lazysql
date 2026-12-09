@@ -15,7 +15,11 @@ type Map []Bind
 // If no binding could be found. commands.Noop is returned.
 func (m Map) Resolve(event *tcell.EventKey) commands.Command {
 	for _, bind := range m {
-		if bind.Key.Matches(event) {
+		if event.Key() == tcell.KeyRune {
+			if bind.Key.Char == event.Rune() {
+				return bind.Cmd
+			}
+		} else if event.Key() == bind.Key.Code {
 			return bind.Cmd
 		}
 	}

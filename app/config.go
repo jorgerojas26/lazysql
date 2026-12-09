@@ -229,7 +229,7 @@ func LoadConfig(configFile string) error {
 	if App.config.Borders != nil {
 		borderConfig = *App.config.Borders
 	}
-	if err := App.PreviewBorders(borderConfig); err != nil {
+	if err := ApplyBorders(borderConfig.Style); err != nil {
 		return err
 	}
 
@@ -477,26 +477,6 @@ func (c *Config) SaveThemePreset(preset string) error {
 	}
 	c.Theme = theme
 	return nil
-}
-
-func (c *Config) saveBorderField(key, value string) error {
-	return c.saveBorderFields(map[string]string{key: value})
-}
-
-func (c *Config) saveBorderFields(fields map[string]string) error {
-	path := c.activeConfigFile()
-	table, err := readConfigTable(path)
-	if err != nil {
-		return err
-	}
-	borders, _ := table["borders"].(map[string]any)
-	if borders == nil {
-		borders = map[string]any{}
-	}
-	for key, value := range fields {
-		borders[key] = value
-	}
-	return saveConfigTable(path, table, "borders", borders)
 }
 
 func (c *Config) activeConfigFile() string {

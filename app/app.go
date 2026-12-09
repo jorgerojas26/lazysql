@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/commands"
-	"github.com/jorgerojas26/lazysql/helpers/logger"
 	"github.com/jorgerojas26/lazysql/models"
 )
 
@@ -37,7 +35,6 @@ type Application struct {
 
 	onThemePickerRequestMu sync.RWMutex
 	onThemePickerRequest   func()
-	onBorderPickerRequest  func()
 }
 
 func init() {
@@ -53,10 +50,7 @@ func init() {
 	App.register()
 	App.EnableMouse(true)
 	App.EnablePaste(true)
-	App.SetAfterDrawFunc(func(screen tcell.Screen) {
-		themeRenderer.recolor(screen)
-		drawBorders(screen)
-	})
+	App.SetAfterDrawFunc(themeRenderer.recolor)
 
 	// Start with the default theme; LoadConfig applies the configured one.
 	if err := ApplyTheme(ThemeConfig{}); err != nil {
@@ -151,66 +145,6 @@ func (a *Application) getOnThemePickerRequest() func() {
 	return a.onThemePickerRequest
 }
 
-func (a *Application) SetOnBorderPickerRequest(fn func()) { a.onBorderPickerRequest = fn }
-
-// globalShortcut returns the application-level command this event triggers.
-// A key bound in [keymap] wins over the default shortcuts: Global bindings run
-// here, bindings from other groups stay with the focused view.
-func (a *Application) globalShortcut(event *tcell.EventKey) commands.Command {
-	ownedByView := false
-	for group, bindings := range a.config.Keymaps {
-		for commandName, keyName := range bindings {
-			key, err := parseKeyString(keyName)
-			if err != nil || !key.Matches(event) {
-				continue
-			}
-			if !strings.EqualFold(group, GlobalGroup) {
-				ownedByView = true
-				continue
-			}
-			if bind, ok := findBinding(Keymaps.Global, commandName); ok && isGlobalShortcut(bind.Cmd) {
-				return bind.Cmd
-			}
-		}
-	}
-	if ownedByView {
-		return commands.Noop
-	}
-	if action := Keymaps.Resolve(event); isGlobalShortcut(action) {
-		return action
-	}
-	return commands.Noop
-}
-
-func isGlobalShortcut(cmd commands.Command) bool {
-	switch cmd {
-	case commands.CheckForUpdates, commands.ThemePicker, commands.BorderStyle, commands.BorderPicker:
-		return true
-	}
-	return false
-}
-
-func (a *Application) runGlobalShortcut(cmd commands.Command) {
-	switch cmd {
-	case commands.CheckForUpdates:
-		if a.OnUpdateRequest != nil {
-			a.OnUpdateRequest()
-		}
-	case commands.ThemePicker:
-		if fn := a.getOnThemePickerRequest(); fn != nil {
-			fn()
-		}
-	case commands.BorderStyle:
-		if err := a.SaveBorderStyle(NextBorderStyle(a.BorderConfig().Style)); err != nil {
-			logger.Error("Could not save border style", map[string]any{"error": err.Error()})
-		}
-	case commands.BorderPicker:
-		if a.onBorderPickerRequest != nil {
-			a.onBorderPickerRequest()
-		}
-	}
-}
-
 // register listens for interrupt and termination signals to
 // gracefully handle shutdowns by calling the Stop method.
 func (a *Application) register() {
@@ -243,8 +177,16 @@ func (a *Application) register() {
 			requestQuit()
 			return nil
 		}
-		if action := a.globalShortcut(event); action != commands.Noop {
-			a.runGlobalShortcut(action)
+		if Keymaps.Resolve(event) == commands.CheckForUpdates {
+			if a.OnUpdateRequest != nil {
+				a.OnUpdateRequest()
+			}
+			return nil
+		}
+		if Keymaps.Resolve(event) == commands.ThemePicker {
+			if fn := a.getOnThemePickerRequest(); fn != nil {
+				fn()
+			}
 			return nil
 		}
 		return event

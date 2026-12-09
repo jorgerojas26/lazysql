@@ -23,11 +23,3 @@ func (k Key) String() string {
 	}
 	return ""
 }
-
-// Matches reports whether event is this key.
-func (k Key) Matches(event *tcell.EventKey) bool {
-	if event.Key() == tcell.KeyRune {
-		return k.Char == event.Rune()
-	}
-	return k.Code == event.Key()
-}

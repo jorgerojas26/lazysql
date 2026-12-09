@@ -60,8 +60,6 @@ const (
 var Keymaps = KeymapSystem{
 	Global: Map{
 		Bind{Key: Key{Code: tcell.KeyCtrlT}, Cmd: cmd.ThemePicker, Description: "Choose color theme"},
-		Bind{Key: Key{Code: tcell.KeyCtrlL}, Cmd: cmd.BorderStyle, Description: "Cycle border style"},
-		Bind{Key: Key{Code: tcell.KeyCtrlG}, Cmd: cmd.BorderPicker, Description: "Choose border colors"},
 		Bind{Key: Key{Code: tcell.KeyF10}, Cmd: cmd.CheckForUpdates, Description: "Check for updates / upgrade LazySQL"},
 	},
 	Groups: map[string]Map{
@@ -221,16 +219,6 @@ func parseKeyString(s string) (Key, error) {
 	}
 
 	return Key{}, fmt.Errorf("unknown key: %s", s)
-}
-
-// findBinding returns the bind for a command name in group.
-func findBinding(group Map, commandName string) (Bind, bool) {
-	for _, bind := range group {
-		if bind.Cmd.String() == commandName {
-			return bind, true
-		}
-	}
-	return Bind{}, false
 }
 
 func setBindings(bindings map[string]string, group Map, groupName string) (Map, error) {
