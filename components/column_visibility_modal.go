@@ -237,7 +237,7 @@ func (picker *ColumnVisibilityModal) moveSelection(direction int) {
 }
 
 func (picker *ColumnVisibilityModal) apply() {
-	if picker.visibleCount() == 0 {
+	if len(picker.columns) > 0 && picker.visibleCount() == 0 {
 		picker.status.SetTextColor(app.Styles.ErrorColor).SetText("Keep at least one column visible")
 		return
 	}

@@ -283,3 +283,17 @@ func TestColumnVisibilityModalNoneResetsCursor(t *testing.T) {
 		t.Fatal("None should clear every checkbox and move the cursor to the first column")
 	}
 }
+
+func TestColumnVisibilityModalAppliesWithoutColumns(t *testing.T) {
+	called := false
+	var applied []string
+	picker := NewColumnVisibilityModal(nil, nil, func(hidden []string) error {
+		called = true
+		applied = hidden
+		return nil
+	}, func() {})
+	picker.apply()
+	if !called || len(applied) != 0 {
+		t.Fatal("a picker without columns should apply the empty selection")
+	}
+}
