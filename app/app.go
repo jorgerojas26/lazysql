@@ -12,6 +12,7 @@ import (
 	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/commands"
+	"github.com/jorgerojas26/lazysql/helpers/logger"
 	"github.com/jorgerojas26/lazysql/models"
 )
 
@@ -37,7 +38,6 @@ type Application struct {
 	onThemePickerRequestMu sync.RWMutex
 	onThemePickerRequest   func()
 	onBorderPickerRequest  func()
-	onBorderStyleChange    func(string)
 }
 
 func init() {
@@ -151,8 +151,7 @@ func (a *Application) getOnThemePickerRequest() func() {
 	return a.onThemePickerRequest
 }
 
-func (a *Application) SetOnBorderPickerRequest(fn func())     { a.onBorderPickerRequest = fn }
-func (a *Application) SetOnBorderStyleChange(fn func(string)) { a.onBorderStyleChange = fn }
+func (a *Application) SetOnBorderPickerRequest(fn func()) { a.onBorderPickerRequest = fn }
 
 // globalShortcut returns the application-level command this event triggers.
 // A key bound in [keymap] wins over the default shortcuts: Global bindings run
@@ -202,8 +201,8 @@ func (a *Application) runGlobalShortcut(cmd commands.Command) {
 			fn()
 		}
 	case commands.BorderStyle:
-		if a.onBorderStyleChange != nil {
-			a.onBorderStyleChange(NextBorderStyle(a.BorderConfig().Style))
+		if err := a.SaveBorderStyle(NextBorderStyle(a.BorderConfig().Style)); err != nil {
+			logger.Error("Could not save border style", map[string]any{"error": err.Error()})
 		}
 	case commands.BorderPicker:
 		if a.onBorderPickerRequest != nil {

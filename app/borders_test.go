@@ -258,32 +258,39 @@ func TestThemeChangeKeepsBorderCustomization(t *testing.T) {
 }
 
 func TestBorderShortcutsRespectCustomBindings(t *testing.T) {
+	restoreBorders(t)
 	previous := App.config
 	previousKeys := append(Map(nil), Keymaps.Global...)
 	t.Cleanup(func() {
 		App.config = previous
 		Keymaps.Global = previousKeys
-		App.SetOnBorderStyleChange(nil)
 		App.SetOnBorderPickerRequest(nil)
 	})
+	configFile := filepath.Join(t.TempDir(), "config.toml")
 	App.config = defaultConfig()
-	styleCalls, pickerCalls := 0, 0
-	App.SetOnBorderStyleChange(func(string) { styleCalls++ })
+	App.config.ConfigFile = configFile
+	pickerCalls := 0
 	App.SetOnBorderPickerRequest(func() { pickerCalls++ })
 	ctrlL := tcell.NewEventKey(tcell.KeyCtrlL, 0, tcell.ModCtrl)
 	ctrlG := tcell.NewEventKey(tcell.KeyCtrlG, 0, tcell.ModCtrl)
 	if App.GetInputCapture()(ctrlL) != nil || App.GetInputCapture()(ctrlG) != nil {
 		t.Fatal("default border shortcuts were forwarded")
 	}
-	if styleCalls != 1 || pickerCalls != 1 {
-		t.Fatalf("default shortcut calls = %d, %d", styleCalls, pickerCalls)
+	if pickerCalls != 1 {
+		t.Fatalf("picker calls = %d, want 1", pickerCalls)
+	}
+	if got := App.BorderConfig().Style; got != "single" {
+		t.Fatalf("style after Ctrl+L = %q, want single", got)
+	}
+	if saved := readFile(t, configFile); !strings.Contains(saved, "style = 'single'") {
+		t.Fatalf("Ctrl+L did not persist the style: %s", saved)
 	}
 	App.config.Keymaps = map[string]map[string]string{"Home": {"SwitchToEditorView": "Ctrl-L", "SearchGlobal": "Ctrl-G"}}
 	if App.GetInputCapture()(ctrlL) == nil || App.GetInputCapture()(ctrlG) == nil {
 		t.Fatal("custom shortcut was consumed")
 	}
-	if styleCalls != 1 || pickerCalls != 1 {
-		t.Fatal("border handlers ran despite custom shortcuts")
+	if got := App.BorderConfig().Style; got != "single" || pickerCalls != 1 {
+		t.Fatalf("border shortcuts ran despite custom bindings: style=%q picker=%d", got, pickerCalls)
 	}
 	// An explicitly remapped global command must also win over the new defaults.
 	updateCalls := 0
