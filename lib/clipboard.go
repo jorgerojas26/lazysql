@@ -11,7 +11,3 @@ func NewClipboard() *Clipboard {
 func (c *Clipboard) Write(text string) error {
 	return clipboard.WriteAll(text)
 }
-
-func (c *Clipboard) Read() (string, error) {
-	return clipboard.ReadAll()
-}
