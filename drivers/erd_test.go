@@ -50,11 +50,11 @@ func TestSQLiteERDCompositeAndSelfReference(t *testing.T) {
 			t.Fatalf("implicit composite target order: %+v", fk)
 		}
 	}
-	text, err := erd.Mermaid(schema)
+	text, err := erd.Render(schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(text, "|o..o{") != 4 {
+	if strings.Count(text, "──< 0..*") != 4 {
 		t.Fatalf("relationships: %s", text)
 	}
 }
@@ -120,7 +120,7 @@ func TestSQLiteERDCanceledAndIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := erd.Mermaid(schema); err == nil {
+	if _, err := erd.Render(schema); err == nil {
 		t.Fatal("expected incomplete metadata error")
 	}
 }
@@ -142,11 +142,11 @@ func TestSQLiteERDSpecialIdentifiers(t *testing.T) {
 	if len(schema.Tables) != 1 || schema.Tables[0].Name != "odd' table" || schema.Tables[0].Columns[1].Name != "say\"hi" {
 		t.Fatalf("identifier changed: %+v", schema)
 	}
-	text, err := erd.Mermaid(schema)
+	text, err := erd.Render(schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "x_6964207370616365") {
-		t.Fatalf("unsafe column was not encoded: %s", text)
+	if !strings.Contains(text, `"id space"`) || !strings.Contains(text, `"say\"hi"`) {
+		t.Fatalf("original identifiers not displayed safely: %s", text)
 	}
 }
