@@ -443,10 +443,32 @@ func TestExportERDConfigurable(t *testing.T) {
 	}
 }
 
-func TestExportERDRejectsExplicitShortcutConflict(t *testing.T) {
+func TestExportERDConflictFallsBackAndPreservesExistingTreeKey(t *testing.T) {
 	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
 	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
-	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"ExportERD": "g"}}); err == nil {
-		t.Fatal("expected conflict with GotoTop")
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"ExportERD": "g"}}); err != nil {
+		t.Fatal(err)
+	}
+	group := Keymaps.Groups[TreeGroup]
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'g', 0)); got != cmd.GotoTop {
+		t.Fatalf("existing g binding resolves to %s", got)
+	}
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+		t.Fatalf("ERD fallback resolves to %s", got)
+	}
+}
+
+func TestExportERDCtrlDConflictFallsBackAndPreservesPageNext(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"ExportERD": "Ctrl-D"}}); err != nil {
+		t.Fatal(err)
+	}
+	group := Keymaps.Groups[TreeGroup]
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyCtrlD, 0, 0)); got != cmd.PageNext {
+		t.Fatalf("Ctrl-D should remain PageNext, got %s", got)
+	}
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+		t.Fatalf("ERD fallback resolves to %s", got)
 	}
 }
