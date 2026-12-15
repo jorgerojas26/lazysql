@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -470,5 +471,28 @@ func TestExportERDCtrlDConflictFallsBackAndPreservesPageNext(t *testing.T) {
 	}
 	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
 		t.Fatalf("ERD fallback resolves to %s", got)
+	}
+}
+
+func TestERDViewerKeymapIsConfigurableAndScoped(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDExportMermaid": "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'x', 0)); got != cmd.ERDExportMermaid {
+		t.Fatalf("custom ERD export key resolved to %s", got)
+	}
+	if got := Keymaps.Group(TreeGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+		t.Fatalf("adding the ERD viewer group changed the tree shortcut: %s", got)
+	}
+}
+
+func TestERDViewerRejectsConflictingBindings(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
+	err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDSelectNext": "c"}})
+	if err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("expected duplicate ERD key to be rejected, got %v", err)
 	}
 }
