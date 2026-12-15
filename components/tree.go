@@ -43,6 +43,7 @@ type Tree struct {
 	loadGeneration      uint64
 	loadCancel          context.CancelFunc
 	queueUpdateDraw     func(func())
+	onExportERD         func(string)
 }
 
 type TreeNodeType int
@@ -231,6 +232,19 @@ func NewTree(dbName string, dbdriver drivers.Driver, schemas []string) *Tree {
 		command := app.Keymaps.Group(app.TreeGroup).Resolve(event)
 
 		switch command {
+		case commands.ExportERD:
+			node := tree.GetCurrentNode()
+			if node != nil && tree.GetRoot() != nil && tree.onExportERD != nil {
+				for _, databaseNode := range tree.GetRoot().GetChildren() {
+					if node == databaseNode {
+						if database, ok := node.GetReference().(string); ok {
+							tree.onExportERD(database)
+						}
+						break
+					}
+				}
+			}
+			return nil
 		case commands.GotoBottom:
 			childrens := tree.GetRoot().GetChildren()
 			lastNode := childrens[len(childrens)-1]
