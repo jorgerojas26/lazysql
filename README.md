@@ -792,6 +792,8 @@ Search = "Ctrl-F"
 
 For single character keys, use the character directly (e.g., `"q"`, `"G"`, `"1"`, `"/"`). For special keys, use the [tcell key name](https://github.com/gdamore/tcell/blob/v2.7.4/key.go#L83) (e.g., `"Enter"`, `"Esc"`, `"Ctrl-S"`). Only key names defined in tcell are supported.
 
+Keybindings are scoped to the focused UI group. For example, `d` deletes a row in the Table group, while `D` exports an ERD in the Tree group. `Ctrl-D` pages down in the Tree group.
+
 Group names are case-insensitive (`Home`, `home`, and `HOME` all work).
 
 Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`, `Sidebar`, `QueryPreview`, `QueryHistory`, `JSONViewer`.
@@ -835,6 +837,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 
 | Default Key | Command | Description |
 | --- | --- | --- |
+| D | ExportERD | Export selected database as a Mermaid ER diagram |
 | g | GotoTop | Go to top |
 | G | GotoBottom | Go to bottom |
 | Enter | Execute | Open |
