@@ -59,6 +59,51 @@ func TestSQLiteERDCompositeAndSelfReference(t *testing.T) {
 	}
 }
 
+func TestSQLiteERDNeighborhoodLoadsOnlyRelatedTablesAndUniqueKeys(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, stmt := range []string{
+		`CREATE TABLE parent (tenant TEXT, id INTEGER, email TEXT, PRIMARY KEY (tenant,id), UNIQUE (email))`,
+		`CREATE TABLE child (tenant TEXT, parent_id INTEGER, FOREIGN KEY (tenant,parent_id) REFERENCES parent(tenant,id))`,
+		`CREATE TABLE unrelated (id INTEGER, payload TEXT)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loader := &SQLite{Connection: db}
+	schema, err := loader.GetERDNeighborhood(context.Background(), "main", erd.TableRef{Name: "parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(schema.Tables) != 2 || len(schema.ForeignKeys) != 1 {
+		t.Fatalf("neighborhood should contain parent and direct child only: %+v", schema)
+	}
+	for _, table := range schema.Tables {
+		if table.Name == "unrelated" {
+			t.Fatal("unrelated table was loaded into the ERD neighborhood")
+		}
+		if table.Name == "parent" {
+			found := false
+			for _, key := range table.UniqueConstraints {
+				if len(key.Columns) == 1 && key.Columns[0] == "email" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("unique constraint metadata missing: %+v", table.UniqueConstraints)
+			}
+		}
+	}
+	if got := schema.ForeignKeys[0].Pairs; len(got) != 2 || got[0].From != "tenant" || got[1].From != "parent_id" {
+		t.Fatalf("composite FK order changed: %+v", got)
+	}
+}
+
 func TestERDForeignKeyCatalogPreservesCompositeOrder(t *testing.T) {
 	for _, tc := range []struct{ provider, schema string }{{DriverPostgres, "public"}, {DriverMySQL, "shop"}, {DriverMSSQL, "dbo"}} {
 		t.Run(tc.provider, func(t *testing.T) {
@@ -78,6 +123,62 @@ func TestERDForeignKeyCatalogPreservesCompositeOrder(t *testing.T) {
 			}
 			if len(keys) != 1 || len(keys[0].Pairs) != 2 || keys[0].Pairs[0].From != "tenant_id" || keys[0].Pairs[1].From != "parent_id" {
 				t.Fatalf("wrong ordered FK: %+v", keys)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestERDIncomingForeignKeyCatalogPreservesSchemaAndOrder(t *testing.T) {
+	for _, tc := range []struct{ provider, schema string }{{DriverPostgres, "public"}, {DriverMySQL, "shop"}, {DriverMSSQL, "dbo"}} {
+		t.Run(tc.provider, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			rows := sqlmock.NewRows([]string{"constraint", "from_column", "from_schema", "from_table", "to_schema", "to_table", "to_column", "position"}).
+				AddRow("fk_child_parent", "tenant_id", tc.schema, "child", tc.schema, "parent", "tenant_id", 1).
+				AddRow("fk_child_parent", "parent_id", tc.schema, "child", tc.schema, "parent", "id", 2)
+			mock.ExpectQuery("SELECT").WillReturnRows(rows)
+			catalog := erdCatalog{driver: &mockDriver{}, query: func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+				return db.QueryContext(ctx, q, args...)
+			}, provider: tc.provider}
+			keys, err := catalog.incomingForeignKeys(context.Background(), "shop", erd.TableRef{Schema: tc.schema, Name: "parent"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(keys) != 1 || keys[0].FromTable != "child" || keys[0].ToTable != "parent" || len(keys[0].Pairs) != 2 || keys[0].Pairs[1].From != "parent_id" {
+				t.Fatalf("unexpected incoming FK metadata: %+v", keys)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestERDUniqueConstraintsPreserveCompositeOrder(t *testing.T) {
+	for _, tc := range []struct{ provider, schema string }{{DriverPostgres, "public"}, {DriverMySQL, "shop"}, {DriverMSSQL, "dbo"}} {
+		t.Run(tc.provider, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			rows := sqlmock.NewRows([]string{"constraint", "column", "position"}).AddRow("uq_tenant_email", "tenant_id", 1).AddRow("uq_tenant_email", "email", 2)
+			mock.ExpectQuery("SELECT").WillReturnRows(rows)
+			catalog := erdCatalog{driver: &mockDriver{}, query: func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+				return db.QueryContext(ctx, q, args...)
+			}, provider: tc.provider}
+			keys, err := catalog.uniqueConstraints(context.Background(), "shop", tc.schema, "users")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(keys) != 1 || len(keys[0].Columns) != 2 || keys[0].Columns[0] != "tenant_id" || keys[0].Columns[1] != "email" {
+				t.Fatalf("unique-key column order changed: %+v", keys)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)
