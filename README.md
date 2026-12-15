@@ -669,6 +669,25 @@ This works in both records tables and SQL editor results. `y` is unchanged: it c
 
 > Export All Results may reexecute the query and may take significant time. Unknown or potentially mutating statements offer visible-results export only. Press `Esc` during an export to cancel it; a cancelled or failed export leaves the requested destination unchanged.
 
+### Export a Mermaid ER diagram
+
+1. Focus the database tree and select a **database** node.
+2. Press `D` to open **Export Mermaid ERD**.
+3. Choose a `.mmd` destination and confirm the export. An existing file requires an additional overwrite confirmation. Press `Esc` while exporting to cancel.
+
+The export reads catalog metadata only: tables, columns, primary keys, and declared foreign keys. It does not read table records. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server include declared relationships and preserve composite key column order. ClickHouse exports entities and columns only because its primary key is not a relational constraint and it has no declared foreign keys. Views are excluded. Mermaid identifiers are generated deterministically; ordinary names appear in labels, while names Mermaid cannot represent directly are encoded in the diagram. Original database names remain unchanged in LazySQL's metadata model.
+
+Relationship cardinalities are deliberately conservative. The referenced side is optional when any source FK column is nullable and mandatory otherwise; the source side permits zero or more rows because no child-row count can be guaranteed. LazySQL does not infer uniqueness or relationships from column names. A reference to a table outside the selected database or unavailable through catalog permissions causes the export to fail with an error instead of drawing a misleading relationship. Exports are limited to 2,000 tables to bound catalog work; cancel and choose a smaller database if that limit is reached. Files are written through a temporary file in the destination directory.
+
+The shortcut is configurable:
+
+```toml
+[keymap.Tree]
+ExportERD = "Ctrl-D"
+```
+
+If your `[keymap.Tree]` already assigns `D` to another action, that assignment takes precedence. Set `ExportERD` explicitly to use another key.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Support
