@@ -32,25 +32,62 @@ func (db *Postgres) GetERDSchema(ctx context.Context, database string) (erd.Sche
 		return conn.QueryContext(ctx, q, args...)
 	}, DriverPostgres}).load(ctx, database)
 }
+func (db *Postgres) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	conn, closeConn, err := db.connectionFor(contextOrBackground(ctx), database)
+	if err != nil {
+		return erd.Schema{}, err
+	}
+	if closeConn {
+		defer conn.Close()
+	}
+	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+		return conn.QueryContext(ctx, q, args...)
+	}, DriverPostgres}
+	return catalog.loadNeighborhood(ctx, database, table)
+}
 func (db *MySQL) GetERDSchema(ctx context.Context, database string) (erd.Schema, error) {
 	return (erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
 		return db.Connection.QueryContext(ctx, q, args...)
 	}, DriverMySQL}).load(ctx, database)
+}
+func (db *MySQL) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+		return db.Connection.QueryContext(ctx, q, args...)
+	}, DriverMySQL}
+	return catalog.loadNeighborhood(ctx, database, table)
 }
 func (db *SQLite) GetERDSchema(ctx context.Context, database string) (erd.Schema, error) {
 	return (erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
 		return db.Connection.QueryContext(ctx, q, args...)
 	}, DriverSqlite}).load(ctx, database)
 }
+func (db *SQLite) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+		return db.Connection.QueryContext(ctx, q, args...)
+	}, DriverSqlite}
+	return catalog.loadNeighborhood(ctx, database, table)
+}
 func (db *MSSQL) GetERDSchema(ctx context.Context, database string) (erd.Schema, error) {
 	return (erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
 		return db.Connection.QueryContext(ctx, db.databasePrefix(database)+q, args...)
 	}, DriverMSSQL}).load(ctx, database)
 }
+func (db *MSSQL) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+		return db.Connection.QueryContext(ctx, db.databasePrefix(database)+q, args...)
+	}, DriverMSSQL}
+	return catalog.loadNeighborhood(ctx, database, table)
+}
 func (db *ClickHouse) GetERDSchema(ctx context.Context, database string) (erd.Schema, error) {
 	return (erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
 		return db.Connection.QueryContext(ctx, q, args...)
 	}, DriverClickHouse}).load(ctx, database)
+}
+func (db *ClickHouse) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
+		return db.Connection.QueryContext(ctx, q, args...)
+	}, DriverClickHouse}
+	return catalog.loadNeighborhood(ctx, database, table)
 }
 
 func (c erdCatalog) load(ctx context.Context, database string) (erd.Schema, error) {
@@ -87,20 +124,7 @@ func (c erdCatalog) load(ctx context.Context, database string) (erd.Schema, erro
 			if c.provider == DriverSqlite || c.provider == DriverClickHouse {
 				tableSchema = ""
 			}
-			t := erd.Table{Schema: tableSchema, Name: name}
-			lookup := name
-			if c.provider == DriverPostgres || c.provider == DriverMSSQL {
-				lookup = schema + "." + name
-			}
-			rows, err := c.tableColumns(ctx, database, tableSchema, name)
-			if err != nil {
-				return erd.Schema{}, fmt.Errorf("columns for %s: %w", lookup, err)
-			}
-			t.Columns, err = erdColumns(c.provider, rows)
-			if err != nil {
-				return erd.Schema{}, fmt.Errorf("columns for %s: %w", lookup, err)
-			}
-			t.PrimaryKey, err = c.primaryKey(ctx, database, tableSchema, name, lookup, rows)
+			t, err := c.loadTable(ctx, database, erd.TableRef{Schema: tableSchema, Name: name})
 			if err != nil {
 				return erd.Schema{}, err
 			}
@@ -120,6 +144,110 @@ func (c erdCatalog) load(ctx context.Context, database string) (erd.Schema, erro
 		}
 	}
 	return result, nil
+}
+
+func (c erdCatalog) loadTable(ctx context.Context, database string, ref erd.TableRef) (erd.Table, error) {
+	lookup := ref.Name
+	if c.provider == DriverPostgres || c.provider == DriverMSSQL {
+		lookup = ref.Schema + "." + ref.Name
+	}
+	rows, err := c.tableColumns(ctx, database, ref.Schema, ref.Name)
+	if err != nil {
+		return erd.Table{}, fmt.Errorf("columns for %s: %w", lookup, err)
+	}
+	table := erd.Table{Schema: ref.Schema, Name: ref.Name}
+	table.Columns, err = erdColumns(c.provider, rows)
+	if err != nil {
+		return erd.Table{}, fmt.Errorf("columns for %s: %w", lookup, err)
+	}
+	table.PrimaryKey, err = c.primaryKey(ctx, database, ref.Schema, ref.Name, lookup, rows)
+	if err != nil {
+		return erd.Table{}, err
+	}
+	table.UniqueConstraints, err = c.uniqueConstraints(ctx, database, ref.Schema, ref.Name)
+	if err != nil {
+		return erd.Table{}, fmt.Errorf("unique constraints for %s: %w", lookup, err)
+	}
+	return table, nil
+}
+
+func (c erdCatalog) loadNeighborhood(ctx context.Context, database string, root erd.TableRef) (erd.Schema, error) {
+	ctx = contextOrBackground(ctx)
+	if database == "" || root.Name == "" {
+		return erd.Schema{}, errors.New("database and table names are required")
+	}
+	if c.provider == DriverMySQL {
+		root.Schema = database
+	}
+	if c.provider == DriverSqlite || c.provider == DriverClickHouse {
+		root.Schema = ""
+	}
+	if err := ctx.Err(); err != nil {
+		return erd.Schema{}, err
+	}
+	center, err := c.loadTable(ctx, database, root)
+	if err != nil {
+		return erd.Schema{}, err
+	}
+	result := erd.Schema{Database: database, Tables: []erd.Table{center}}
+	if c.provider == DriverClickHouse {
+		return result, nil
+	}
+	outgoing, err := c.foreignKeys(ctx, database, center, nil)
+	if err != nil {
+		return erd.Schema{}, fmt.Errorf("foreign keys for %s: %w", erd.Qualified(root.Schema, root.Name), err)
+	}
+	incoming, err := c.incomingForeignKeys(ctx, database, root)
+	if err != nil {
+		return erd.Schema{}, fmt.Errorf("referencing foreign keys for %s: %w", erd.Qualified(root.Schema, root.Name), err)
+	}
+	seenForeignKeys := make(map[string]bool, len(outgoing)+len(incoming))
+	for _, key := range append(outgoing, incoming...) {
+		identity := erdForeignKeyIdentity(key)
+		if seenForeignKeys[identity] {
+			continue
+		}
+		seenForeignKeys[identity] = true
+		result.ForeignKeys = append(result.ForeignKeys, key)
+	}
+	refs := map[string]erd.TableRef{erdRefKey(root): root}
+	for _, fk := range result.ForeignKeys {
+		refs[erdRefKey(erd.TableRef{Schema: fk.FromSchema, Name: fk.FromTable})] = erd.TableRef{Schema: fk.FromSchema, Name: fk.FromTable}
+		refs[erdRefKey(erd.TableRef{Schema: fk.ToSchema, Name: fk.ToTable})] = erd.TableRef{Schema: fk.ToSchema, Name: fk.ToTable}
+	}
+	if len(refs) > maxERDTables {
+		return erd.Schema{}, fmt.Errorf("ERD neighborhood exceeds %d tables", maxERDTables)
+	}
+	keys := make([]string, 0, len(refs))
+	for key := range refs {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	result.Tables = result.Tables[:0]
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return erd.Schema{}, err
+		}
+		table, err := c.loadTable(ctx, database, refs[key])
+		if err != nil {
+			return erd.Schema{}, err
+		}
+		result.Tables = append(result.Tables, table)
+	}
+	if err := result.Validate(); err != nil {
+		return erd.Schema{}, err
+	}
+	return result, nil
+}
+
+func erdRefKey(ref erd.TableRef) string { return ref.Schema + "\x00" + ref.Name }
+
+func erdForeignKeyIdentity(key erd.ForeignKey) string {
+	identity := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s", key.FromSchema, key.FromTable, key.Name, key.ToSchema, key.ToTable)
+	for _, pair := range key.Pairs {
+		identity += fmt.Sprintf("\x00%s\x00%s", pair.From, pair.To)
+	}
+	return identity
 }
 
 func (c erdCatalog) listTables(ctx context.Context, database string) (map[string][]string, error) {
@@ -326,6 +454,151 @@ func firstColumn(rows *sql.Rows, err error) ([]string, error) {
 	return result, rows.Err()
 }
 
+func (c erdCatalog) uniqueConstraints(ctx context.Context, database, schema, table string) ([]erd.UniqueConstraint, error) {
+	if c.provider == DriverClickHouse {
+		return nil, nil
+	}
+	if c.provider == DriverSqlite {
+		return c.sqliteUniqueConstraints(ctx, table)
+	}
+	var query string
+	var args []any
+	switch c.provider {
+	case DriverPostgres:
+		query = `SELECT tc.constraint_name,kcu.column_name,kcu.ordinal_position FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name AND kcu.table_schema=tc.table_schema AND kcu.table_name=tc.table_name WHERE tc.constraint_type='UNIQUE' AND tc.table_catalog=$1 AND tc.table_schema=$2 AND tc.table_name=$3 ORDER BY tc.constraint_name,kcu.ordinal_position`
+		args = []any{database, schema, table}
+	case DriverMySQL:
+		query = `SELECT tc.CONSTRAINT_NAME,kcu.COLUMN_NAME,kcu.ORDINAL_POSITION FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.KEY_COLUMN_USAGE kcu ON kcu.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND kcu.CONSTRAINT_NAME=tc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA=tc.TABLE_SCHEMA AND kcu.TABLE_NAME=tc.TABLE_NAME WHERE tc.CONSTRAINT_TYPE='UNIQUE' AND tc.TABLE_SCHEMA=? AND tc.TABLE_NAME=? ORDER BY tc.CONSTRAINT_NAME,kcu.ORDINAL_POSITION`
+		args = []any{database, table}
+	case DriverMSSQL:
+		query = `SELECT k.name,c.name,ic.key_ordinal FROM sys.key_constraints k JOIN sys.tables t ON t.object_id=k.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=t.object_id AND ic.index_id=k.unique_index_id JOIN sys.columns c ON c.object_id=t.object_id AND c.column_id=ic.column_id WHERE k.type='UQ' AND s.name=@p1 AND t.name=@p2 ORDER BY k.name,ic.key_ordinal`
+		args = []any{schema, table}
+	default:
+		return nil, fmt.Errorf("unsupported ERD provider %q", c.provider)
+	}
+	rows, err := c.query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanUniqueConstraints(rows)
+}
+
+func scanUniqueConstraints(rows *sql.Rows) ([]erd.UniqueConstraint, error) {
+	var result []erd.UniqueConstraint
+	for rows.Next() {
+		var name, column string
+		var position int
+		if err := rows.Scan(&name, &column, &position); err != nil {
+			return nil, err
+		}
+		if position < 1 || column == "" {
+			return nil, fmt.Errorf("invalid unique-key column position for %q", name)
+		}
+		if len(result) == 0 || result[len(result)-1].Name != name {
+			result = append(result, erd.UniqueConstraint{Name: name})
+		}
+		key := &result[len(result)-1]
+		if len(key.Columns)+1 != position {
+			return nil, fmt.Errorf("unique-key columns out of order for %q", name)
+		}
+		key.Columns = append(key.Columns, column)
+	}
+	return result, rows.Err()
+}
+
+func (c erdCatalog) sqliteUniqueConstraints(ctx context.Context, table string) ([]erd.UniqueConstraint, error) {
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+	rows, err := c.query(ctx, "PRAGMA index_list("+quote(table)+")")
+	if err != nil {
+		return nil, err
+	}
+	indexRows, err := scanERDRows(rows)
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(indexRows) == 0 {
+		return nil, errors.New("missing SQLite index-list headers")
+	}
+	header := func(name string) int {
+		for index, value := range indexRows[0] {
+			if strings.EqualFold(value, name) {
+				return index
+			}
+		}
+		return -1
+	}
+	nameIndex, uniqueIndex := header("name"), header("unique")
+	originIndex, partialIndex := header("origin"), header("partial")
+	if nameIndex < 0 || uniqueIndex < 0 {
+		return nil, errors.New("missing SQLite index-list metadata")
+	}
+	var result []erd.UniqueConstraint
+	for _, row := range indexRows[1:] {
+		if nameIndex >= len(row) || uniqueIndex >= len(row) || row[uniqueIndex] != "1" {
+			continue
+		}
+		if originIndex >= 0 && originIndex < len(row) && row[originIndex] == "pk" {
+			continue
+		}
+		if partialIndex >= 0 && partialIndex < len(row) && row[partialIndex] != "0" {
+			continue
+		}
+		indexName := row[nameIndex]
+		infoRows, err := c.query(ctx, "PRAGMA index_info("+quote(indexName)+")")
+		if err != nil {
+			return nil, err
+		}
+		info, scanErr := scanERDRows(infoRows)
+		infoRows.Close()
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		if len(info) == 0 {
+			return nil, errors.New("missing SQLite index-info headers")
+		}
+		seqIndex, columnIndex := -1, -1
+		for i, value := range info[0] {
+			if strings.EqualFold(value, "seqno") {
+				seqIndex = i
+			}
+			if strings.EqualFold(value, "name") {
+				columnIndex = i
+			}
+		}
+		if seqIndex < 0 || columnIndex < 0 {
+			return nil, errors.New("missing SQLite index-info metadata")
+		}
+		type indexedColumn struct {
+			position int
+			name     string
+		}
+		columns := make([]indexedColumn, 0, len(info)-1)
+		for _, infoRow := range info[1:] {
+			if seqIndex >= len(infoRow) || columnIndex >= len(infoRow) || infoRow[columnIndex] == "" {
+				columns = nil // Expression indexes are not a provable column key.
+				break
+			}
+			position, err := strconv.Atoi(infoRow[seqIndex])
+			if err != nil {
+				return nil, fmt.Errorf("invalid SQLite unique-key column position: %w", err)
+			}
+			columns = append(columns, indexedColumn{position: position, name: infoRow[columnIndex]})
+		}
+		if len(columns) > 0 {
+			sort.Slice(columns, func(i, j int) bool { return columns[i].position < columns[j].position })
+			unique := erd.UniqueConstraint{Name: indexName, Columns: make([]string, len(columns))}
+			for i, column := range columns {
+				unique.Columns[i] = column.name
+			}
+			result = append(result, unique)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+	return result, nil
+}
+
 func (c erdCatalog) foreignKeys(ctx context.Context, database string, table erd.Table, tables []erd.Table) ([]erd.ForeignKey, error) {
 	if c.provider == DriverSqlite {
 		return c.sqliteForeignKeys(ctx, database, table, tables)
@@ -372,6 +645,81 @@ func (c erdCatalog) foreignKeys(ctx context.Context, database string, table erd.
 	return result, rows.Err()
 }
 
+func (c erdCatalog) incomingForeignKeys(ctx context.Context, database string, target erd.TableRef) ([]erd.ForeignKey, error) {
+	if c.provider == DriverClickHouse {
+		return nil, nil
+	}
+	if c.provider == DriverSqlite {
+		groups, err := c.listTables(ctx, database)
+		if err != nil {
+			return nil, err
+		}
+		var result []erd.ForeignKey
+		for _, names := range groups {
+			for _, name := range names {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				source := erd.Table{Schema: "", Name: name}
+				keys, err := c.foreignKeys(ctx, database, source, nil)
+				if err != nil {
+					return nil, err
+				}
+				for _, key := range keys {
+					if key.ToTable == target.Name {
+						result = append(result, key)
+					}
+				}
+			}
+		}
+		return result, nil
+	}
+	var query string
+	var args []any
+	switch c.provider {
+	case DriverPostgres:
+		query = `SELECT k.conname,a.attname,n.nspname,t.relname,rn.nspname,rt.relname,ra.attname,x.pos FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_class rt ON rt.oid=k.confrelid JOIN pg_namespace rn ON rn.oid=rt.relnamespace JOIN LATERAL unnest(k.conkey,k.confkey) WITH ORDINALITY AS x(src,dst,pos) ON true JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=x.src JOIN pg_attribute ra ON ra.attrelid=rt.oid AND ra.attnum=x.dst WHERE k.contype='f' AND rn.nspname=$1 AND rt.relname=$2 ORDER BY n.nspname,t.relname,k.oid,x.pos`
+		args = []any{target.Schema, target.Name}
+	case DriverMySQL:
+		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,TABLE_SCHEMA,TABLE_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME,ORDINAL_POSITION FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME=? ORDER BY TABLE_SCHEMA,TABLE_NAME,CONSTRAINT_NAME,ORDINAL_POSITION`
+		args = []any{database, target.Name}
+	case DriverMSSQL:
+		query = `SELECT fk.name,c.name,s.name,t.name,rs.name,rt.name,rc.name,fkc.constraint_column_id FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id=fk.object_id JOIN sys.tables t ON t.object_id=fk.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.tables rt ON rt.object_id=fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id=rt.schema_id JOIN sys.columns c ON c.object_id=fkc.parent_object_id AND c.column_id=fkc.parent_column_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE rs.name=@p1 AND rt.name=@p2 ORDER BY s.name,t.name,fk.object_id,fkc.constraint_column_id`
+		args = []any{target.Schema, target.Name}
+	default:
+		return nil, fmt.Errorf("unsupported ERD provider %q", c.provider)
+	}
+	rows, err := c.query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type keyID struct{ schema, table, name, toSchema, toTable string }
+	var result []erd.ForeignKey
+	var last keyID
+	for rows.Next() {
+		var id keyID
+		var from, to string
+		var position int
+		if err := rows.Scan(&id.name, &from, &id.schema, &id.table, &id.toSchema, &id.toTable, &to, &position); err != nil {
+			return nil, err
+		}
+		if position < 1 {
+			return nil, fmt.Errorf("invalid foreign-key position for %q", id.name)
+		}
+		if len(result) == 0 || id != last {
+			result = append(result, erd.ForeignKey{Name: id.name, FromSchema: id.schema, FromTable: id.table, ToSchema: id.toSchema, ToTable: id.toTable})
+			last = id
+		}
+		key := &result[len(result)-1]
+		if len(key.Pairs)+1 != position {
+			return nil, fmt.Errorf("foreign-key columns out of order for %q", id.name)
+		}
+		key.Pairs = append(key.Pairs, erd.ColumnPair{From: from, To: to})
+	}
+	return result, rows.Err()
+}
+
 func (c erdCatalog) sqliteForeignKeys(ctx context.Context, database string, table erd.Table, tables []erd.Table) ([]erd.ForeignKey, error) {
 	query := "PRAGMA foreign_key_list('" + strings.ReplaceAll(table.Name, "'", "''") + "')"
 	resultRows, err := c.query(ctx, query)
@@ -409,6 +757,7 @@ func (c erdCatalog) sqliteForeignKeys(ctx context.Context, database string, tabl
 		return parsed[i].id < parsed[j].id
 	})
 	var result []erd.ForeignKey
+	primaryKeys := make(map[string][]string)
 	lastID := -1
 	for _, r := range parsed {
 		if r.id != lastID {
@@ -421,13 +770,27 @@ func (c erdCatalog) sqliteForeignKeys(ctx context.Context, database string, tabl
 		}
 		to := r.to
 		if to == "" || strings.EqualFold(to, "NULL") {
+			lookupKey := r.toTable
 			for _, target := range tables {
 				if target.Name == r.toTable {
-					if r.seq < len(target.PrimaryKey) {
-						to = target.PrimaryKey[r.seq]
-					}
+					primaryKeys[lookupKey] = target.PrimaryKey
 					break
 				}
+			}
+			primary, loaded := primaryKeys[lookupKey]
+			if !loaded {
+				columns, err := c.tableColumns(ctx, database, "", r.toTable)
+				if err != nil {
+					return nil, err
+				}
+				primary, err = c.primaryKey(ctx, database, "", r.toTable, r.toTable, columns)
+				if err != nil {
+					return nil, err
+				}
+				primaryKeys[lookupKey] = primary
+			}
+			if r.seq < len(primary) {
+				to = primary[r.seq]
 			}
 		}
 		key.Pairs = append(key.Pairs, erd.ColumnPair{From: r.from, To: to})
