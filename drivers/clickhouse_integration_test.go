@@ -79,6 +79,13 @@ func TestClickHouse_Integration(t *testing.T) {
 	if !reflect.DeepEqual(tables[database], []string{"events", "logs"}) {
 		t.Fatalf("GetTables: unexpected result %v", tables)
 	}
+	erdSchema, err := db.GetERDSchema(context.Background(), database)
+	if err != nil {
+		t.Fatalf("GetERDSchema: %v", err)
+	}
+	if len(erdSchema.Tables) != 2 || len(erdSchema.ForeignKeys) != 0 {
+		t.Fatalf("unexpected ClickHouse ERD metadata: %+v", erdSchema)
+	}
 
 	columns, err := db.GetTableColumns(context.Background(), database, "events")
 	if err != nil {
