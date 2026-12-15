@@ -412,3 +412,41 @@ func TestForeignKeyJumpDefaultBinding(t *testing.T) {
 		t.Errorf("expected Enter to resolve to ForeignKeyJump, got %s", got)
 	}
 }
+
+func TestExportERDDefaultAndExistingTreeBinding(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
+	group := Keymaps.Groups[TreeGroup]
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+		t.Fatalf("D resolves to %s", got)
+	}
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "D"}}); err != nil {
+		t.Fatal(err)
+	}
+	group = Keymaps.Groups[TreeGroup]
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.GotoTop {
+		t.Fatalf("custom D resolves to %s", got)
+	}
+}
+
+func TestExportERDConfigurable(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "D", "ExportERD": "Ctrl-G"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Keymaps.Groups[TreeGroup].Resolve(tcell.NewEventKey(tcell.KeyCtrlG, 0, 0)); got != cmd.ExportERD {
+		t.Fatalf("Ctrl-G resolves to %s", got)
+	}
+	if got := Keymaps.Groups[TreeGroup].Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.GotoTop {
+		t.Fatalf("D resolves to %s", got)
+	}
+}
+
+func TestExportERDRejectsExplicitShortcutConflict(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"ExportERD": "g"}}); err == nil {
+		t.Fatal("expected conflict with GotoTop")
+	}
+}
