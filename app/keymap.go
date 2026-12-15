@@ -55,6 +55,7 @@ const (
 	QueryHistoryGroup = "queryhistory"
 	TabbedMenuGroup   = "tabbedmenu"
 	JSONViewerGroup   = "jsonviewer"
+	ERDGroup          = "erd"
 )
 
 // Define a global KeymapSystem object with default keybinds
@@ -106,6 +107,18 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'c'}, Cmd: cmd.TreeCollapseAll, Description: "Collapse all"},
 			Bind{Key: Key{Char: 'e'}, Cmd: cmd.ExpandAll, Description: "Expand all"},
 			Bind{Key: Key{Char: 'R'}, Cmd: cmd.Refresh, Description: "Refresh tree"},
+		},
+		ERDGroup: {
+			Bind{Key: Key{Char: 'k'}, Cmd: cmd.ERDSelectPrevious, Description: "Select previous ERD entity"},
+			Bind{Key: Key{Char: 'j'}, Cmd: cmd.ERDSelectNext, Description: "Select next ERD entity"},
+			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.ERDExpand, Description: "Expand selected entity relationships"},
+			Bind{Key: Key{Code: tcell.KeyUp}, Cmd: cmd.ERDPanUp, Description: "Move ERD canvas up"},
+			Bind{Key: Key{Code: tcell.KeyDown}, Cmd: cmd.ERDPanDown, Description: "Move ERD canvas down"},
+			Bind{Key: Key{Code: tcell.KeyLeft}, Cmd: cmd.ERDPanLeft, Description: "Move ERD canvas left"},
+			Bind{Key: Key{Code: tcell.KeyRight}, Cmd: cmd.ERDPanRight, Description: "Move ERD canvas right"},
+			Bind{Key: Key{Char: 'c'}, Cmd: cmd.ERDToggleColumns, Description: "Fold/unfold ERD columns"},
+			Bind{Key: Key{Char: 'm'}, Cmd: cmd.ERDExportMermaid, Description: "Export current ERD graph as Mermaid"},
+			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.ERDClose, Description: "Close ERD viewer"},
 		},
 		TreeFilterGroup: {
 			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.UnfocusTreeFilter, Description: "Unfocus tree filter"},
@@ -319,6 +332,15 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 					break
 				}
 				break
+			}
+		}
+		if groupKey == ERDGroup {
+			seen := make(map[Key]cmd.Command, len(updated))
+			for _, bind := range updated {
+				if previous, exists := seen[bind.Key]; exists && previous != bind.Cmd {
+					return fmt.Errorf("key %s conflicts between %s and %s in group %s", bind.Key, previous, bind.Cmd, groupName)
+				}
+				seen[bind.Key] = bind.Cmd
 			}
 		}
 
