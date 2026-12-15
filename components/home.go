@@ -82,6 +82,7 @@ func NewHomePage(connection models.Connection, dbdriver drivers.Driver) *Home {
 		metadataCache:        metadataCache,
 		schemaLoader:         schemaLoader,
 	}
+	tree.onExportERD = home.showERDExportModal
 
 	tabbedPane := NewTabbedPane()
 
