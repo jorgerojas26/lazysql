@@ -63,7 +63,7 @@ func TestERDManualFixtures(t *testing.T) {
 			if len(schema.Tables) < 4 || len(schema.ForeignKeys) < 4 {
 				t.Fatalf("incomplete fixture ERD: %d tables, %d FKs", len(schema.Tables), len(schema.ForeignKeys))
 			}
-			if _, err := erd.Mermaid(schema); err != nil {
+			if _, err := erd.Render(schema); err != nil {
 				t.Fatal(err)
 			}
 		})
