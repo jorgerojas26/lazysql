@@ -683,10 +683,10 @@ The shortcut is configurable:
 
 ```toml
 [keymap.Tree]
-ExportERD = "Ctrl-D"
+ExportERD = "Ctrl-G"
 ```
 
-If your `[keymap.Tree]` already assigns `D` to another action, that assignment takes precedence. Set `ExportERD` explicitly to use another key.
+`Ctrl-D` is already assigned to `PageNext` in the tree. If your `[keymap.Tree]` assigns `D` to another action, that assignment takes precedence; set `ExportERD` explicitly to a free key such as `Ctrl-G`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
