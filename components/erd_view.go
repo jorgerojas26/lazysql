@@ -3,6 +3,9 @@ package components
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -13,6 +16,17 @@ import (
 )
 
 const pageNameERDView = "ERDView"
+
+type erdBrowser struct {
+	*tview.Flex
+	schema       erd.Schema
+	tables       []erd.Table
+	list         *tview.List
+	columns      *tview.TextView
+	relations    *tview.TextView
+	focusTargets []tview.Primitive
+	focusIndex   int
+}
 
 // showERD opens an in-app, scrollable view. An empty tableName means the full
 // database; otherwise the view contains the table and its direct FK neighbors.
@@ -49,9 +63,9 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 		} else {
 			schema, err = loader.GetERDSchema(ctx, database)
 		}
-		title, diagram := "", ""
+		title := ""
 		if err == nil {
-			title, diagram, err = erdViewContent(schema, tableSchema, tableName)
+			title, schema, err = erdViewContent(schema, tableSchema, tableName)
 		}
 		App.QueueUpdateDraw(func() {
 			if ctx.Err() != nil {
@@ -62,31 +76,266 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 				showERDMessage("Could not load ERD: " + err.Error())
 				return
 			}
-			page.SetTitle(title)
-			text.SetText(diagram + "\nEsc or q: close · j/k or arrows: scroll")
-			text.ScrollToBeginning()
-			App.SetFocus(text)
+			browser := newERDBrowser(schema, tableSchema, tableName)
+			browser.SetTitle(title)
+			mainPages.AddPage(pageNameERDView, browser, true, true)
+			App.SetFocus(browser.list)
 		})
 	}()
 }
 
-func erdViewContent(schema erd.Schema, tableSchema, tableName string) (string, string, error) {
+func erdViewContent(schema erd.Schema, tableSchema, tableName string) (string, erd.Schema, error) {
 	if tableName != "" {
 		related, err := erd.ConnectedSchema(schema, tableSchema, tableName)
 		if err != nil {
-			return "", "", err
+			return "", erd.Schema{}, err
 		}
 		schema = related
 	}
-	text, err := erd.Render(schema)
-	if err != nil {
-		return "", "", err
-	}
 	title := "ERD · " + schema.Database
 	if tableName != "" {
-		title += " · " + erd.Qualified(tableSchema, tableName) + " and connected tables"
+		title += " · " + displayERDTableName(schema.Database, tableSchema, tableName)
 	}
-	return title, text, nil
+	return title, schema, nil
+}
+
+func newERDBrowser(schema erd.Schema, selectedSchema, selectedName string) *erdBrowser {
+	tables := append([]erd.Table(nil), schema.Tables...)
+	sort.Slice(tables, func(i, j int) bool {
+		return tables[i].Schema+"\x00"+tables[i].Name < tables[j].Schema+"\x00"+tables[j].Name
+	})
+	list := tview.NewList().ShowSecondaryText(true).SetHighlightFullLine(true)
+	list.SetBorder(true).SetTitle(fmt.Sprintf("Tables · %d", len(tables)))
+	columns := tview.NewTextView().SetDynamicColors(false).SetScrollable(true).SetWrap(true)
+	columns.SetBorder(true).SetTitle("Columns")
+	relations := tview.NewTextView().SetDynamicColors(false).SetScrollable(true).SetWrap(true)
+	relations.SetBorder(true).SetTitle("Relationships")
+	right := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(columns, 0, 2, false).AddItem(relations, 0, 1, false)
+	body := tview.NewFlex().SetDirection(tview.FlexColumn).AddItem(list, 0, 1, true).AddItem(right, 0, 3, false)
+	footer := tview.NewTextView().SetText("j/k or ↑/↓: tables · Tab: panel · Esc/q: close").SetTextColor(app.Styles.SecondaryTextColor)
+	page := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(body, 0, 1, true).AddItem(footer, 1, 0, false)
+	page.SetBorder(true).SetTitle("ERD · " + schema.Database)
+	browser := &erdBrowser{Flex: page, schema: schema, tables: tables, list: list, columns: columns, relations: relations, focusTargets: []tview.Primitive{list, columns, relations}}
+	for _, table := range tables {
+		links := 0
+		for _, fk := range schema.ForeignKeys {
+			if (fk.FromSchema == table.Schema && fk.FromTable == table.Name) || (fk.ToSchema == table.Schema && fk.ToTable == table.Name) {
+				links++
+			}
+		}
+		list.AddItem(displayERDTableName(schema.Database, table.Schema, table.Name), fmt.Sprintf("%d columns · %d links", len(table.Columns), links), 0, nil)
+	}
+	list.SetChangedFunc(func(index int, _ string, _ string, _ rune) { browser.update(index) })
+	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if browser.handleSharedInput(event) == nil {
+			return nil
+		}
+		if event.Key() == tcell.KeyRune && (event.Rune() == 'j' || event.Rune() == 'k') && len(tables) > 0 {
+			delta := 1
+			if event.Rune() == 'k' {
+				delta = -1
+			}
+			next := list.GetCurrentItem() + delta
+			if next < 0 {
+				next = 0
+			}
+			if next >= len(tables) {
+				next = len(tables) - 1
+			}
+			list.SetCurrentItem(next)
+			return nil
+		}
+		return event
+	})
+	for _, view := range []*tview.TextView{columns, relations} {
+		currentView := view
+		currentView.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+			if browser.handleSharedInput(event) == nil {
+				return nil
+			}
+			if event.Key() == tcell.KeyRune && (event.Rune() == 'j' || event.Rune() == 'k') {
+				row, col := currentView.GetScrollOffset()
+				if event.Rune() == 'j' {
+					row++
+				} else if row > 0 {
+					row--
+				}
+				currentView.ScrollTo(row, col)
+				return nil
+			}
+			return event
+		})
+	}
+	initial := 0
+	if selectedName != "" {
+		for index, table := range tables {
+			if table.Schema == selectedSchema && table.Name == selectedName {
+				initial = index
+				break
+			}
+		}
+	}
+	if len(tables) > 0 {
+		list.SetCurrentItem(initial)
+		browser.update(initial)
+	} else {
+		columns.SetText("No tables are visible in this database.")
+		relations.SetText("No relationships")
+	}
+	browser.updateFocusBorders()
+	return browser
+}
+
+func (browser *erdBrowser) handleSharedInput(event *tcell.EventKey) *tcell.EventKey {
+	switch event.Key() {
+	case tcell.KeyEscape:
+		mainPages.RemovePage(pageNameERDView)
+		return nil
+	case tcell.KeyTab:
+		browser.focusIndex = (browser.focusIndex + 1) % len(browser.focusTargets)
+		browser.updateFocusBorders()
+		App.SetFocus(browser.focusTargets[browser.focusIndex])
+		return nil
+	case tcell.KeyRune:
+		if event.Rune() == 'q' {
+			mainPages.RemovePage(pageNameERDView)
+			return nil
+		}
+	}
+	return event
+}
+
+func (browser *erdBrowser) updateFocusBorders() {
+	for index, target := range browser.focusTargets {
+		color := app.Styles.SecondaryTextColor
+		if index == browser.focusIndex {
+			color = app.Styles.PrimaryTextColor
+		}
+		switch primitive := target.(type) {
+		case *tview.List:
+			primitive.SetBorderColor(color)
+		case *tview.TextView:
+			primitive.SetBorderColor(color)
+		}
+	}
+}
+
+func (browser *erdBrowser) update(index int) {
+	if index < 0 || index >= len(browser.tables) {
+		return
+	}
+	table := browser.tables[index]
+	name := displayERDTableName(browser.schema.Database, table.Schema, table.Name)
+	browser.columns.SetTitle("Columns · " + name)
+	browser.columns.SetText(formatERDEntity(browser.schema, table))
+	browser.relations.SetTitle("Relationships · " + name)
+	browser.relations.SetText(formatERDRelations(browser.schema, table))
+	browser.relations.ScrollToBeginning()
+}
+
+func formatERDEntity(schema erd.Schema, table erd.Table) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "%-5s %-28s %-20s %s\n", "KEY", "COLUMN", "TYPE", "NULLABILITY")
+	fkColumns := map[string]bool{}
+	for _, fk := range schema.ForeignKeys {
+		if fk.FromSchema == table.Schema && fk.FromTable == table.Name {
+			for _, pair := range fk.Pairs {
+				fkColumns[pair.From] = true
+			}
+		}
+	}
+	if len(table.Columns) == 0 {
+		return "No visible columns.\n"
+	}
+	for _, column := range table.Columns {
+		keys := make([]string, 0, 2)
+		for _, pk := range table.PrimaryKey {
+			if pk == column.Name {
+				keys = append(keys, "PK")
+			}
+		}
+		if fkColumns[column.Name] {
+			keys = append(keys, "FK")
+		}
+		nullability := "NULL"
+		if !column.Nullable {
+			nullability = "NOT NULL"
+		}
+		fmt.Fprintf(&out, "%-5s %-28s %-20s %s\n", strings.Join(keys, "/"), displayERDIdentifier(column.Name), column.Type, nullability)
+	}
+	return out.String()
+}
+
+func formatERDRelations(schema erd.Schema, table erd.Table) string {
+	var out strings.Builder
+	write := func(title string, fk erd.ForeignKey, fromCurrent bool) {
+		from := table
+		relatedSchema, relatedName := fk.FromSchema, fk.FromTable
+		if !fromCurrent {
+			from = findERDTable(schema.Tables, fk.FromSchema, fk.FromTable)
+		} else {
+			relatedSchema, relatedName = fk.ToSchema, fk.ToTable
+		}
+		cardinality := "required · 1 target per row"
+		for _, pair := range fk.Pairs {
+			for _, col := range from.Columns {
+				if col.Name == pair.From && col.Nullable {
+					cardinality = "optional · 0..1 target per row"
+				}
+			}
+		}
+		fmt.Fprintf(&out, "%s %s  (%s)\n", title, displayERDTableName(schema.Database, relatedSchema, relatedName), cardinality)
+		for _, pair := range fk.Pairs {
+			fmt.Fprintf(&out, "  %s  →  %s\n", displayERDIdentifier(pair.From), displayERDIdentifier(pair.To))
+		}
+		if fk.Name != "" {
+			fmt.Fprintf(&out, "  constraint: %s\n", displayERDIdentifier(fk.Name))
+		}
+		out.WriteByte('\n')
+	}
+	for _, fk := range schema.ForeignKeys {
+		if fk.FromSchema == table.Schema && fk.FromTable == table.Name {
+			write("REFERENCES", fk, true)
+		}
+	}
+	for _, fk := range schema.ForeignKeys {
+		if fk.ToSchema == table.Schema && fk.ToTable == table.Name {
+			write("REFERENCED BY", fk, false)
+		}
+	}
+	if out.Len() == 0 {
+		return "No declared foreign-key relationships for this table.\n"
+	}
+	return out.String()
+}
+
+func displayERDTableName(database, schema, name string) string {
+	if schema == "" || schema == database || schema == "public" {
+		return displayERDIdentifier(name)
+	}
+	return displayERDIdentifier(schema) + "." + displayERDIdentifier(name)
+}
+
+func displayERDIdentifier(name string) string {
+	for index, r := range name {
+		valid := r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || index > 0 && r >= '0' && r <= '9'
+		if !valid {
+			return strconv.Quote(name)
+		}
+	}
+	if name == "" {
+		return strconv.Quote(name)
+	}
+	return name
+}
+
+func findERDTable(tables []erd.Table, schema, name string) erd.Table {
+	for _, table := range tables {
+		if table.Schema == schema && table.Name == name {
+			return table
+		}
+	}
+	return erd.Table{}
 }
 
 func showERDMessage(message string) {
