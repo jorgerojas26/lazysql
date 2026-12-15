@@ -95,6 +95,7 @@ const (
 
 	// Export
 	ExportCSV
+	ExportERD
 
 	// Foreign keys
 	ForeignKeyJump
@@ -264,6 +265,8 @@ func (c Command) String() string {
 		return "ToggleJSONViewerWrap"
 	case ExportCSV:
 		return "ExportCSV"
+	case ExportERD:
+		return "ExportERD"
 	case ForeignKeyJump:
 		return "ForeignKeyJump"
 	case ColumnVisibility:
