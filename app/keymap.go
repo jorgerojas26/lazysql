@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -87,7 +88,7 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'q'}, Cmd: cmd.Quit, Description: "Quit"},
 		},
 		TreeGroup: {
-			Bind{Key: Key{Char: 'D'}, Cmd: cmd.ExportERD, Description: "Export selected database as Mermaid ERD"},
+			Bind{Key: Key{Char: 'D'}, Cmd: cmd.ExportERD, Description: "View selected database/table ERD"},
 			Bind{Key: Key{Char: 'g'}, Cmd: cmd.GotoTop, Description: "Go to top"},
 			Bind{Key: Key{Char: 'G'}, Cmd: cmd.GotoBottom, Description: "Go to bottom"},
 			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.Execute, Description: "Open"},
@@ -267,7 +268,8 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 			return fmt.Errorf("unknown keymap group: %s", groupName)
 		}
 
-		updated, err := setBindings(bindings, group, groupName)
+		defaults := append(Map(nil), group...)
+		updated, err := setBindings(bindings, append(Map(nil), group...), groupName)
 		if err != nil {
 			return err
 		}
@@ -289,9 +291,31 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 						continue
 					}
 					if explicitERD {
-						return fmt.Errorf("ExportERD key conflicts with %s in group %s", other.Cmd, groupName)
+						fallbackKey := Key{}
+						for _, defaultBind := range defaults {
+							if defaultBind.Cmd == cmd.ExportERD {
+								fallbackKey = defaultBind.Key
+								break
+							}
+						}
+						fallbackAvailable := true
+						for j, candidate := range updated {
+							if j != i && candidate.Key == fallbackKey {
+								fallbackAvailable = false
+								break
+							}
+						}
+						if fallbackAvailable {
+							updated[i].Key = fallbackKey
+							log.Printf("keymap: %v conflicts with %s in %s; using the default ERD key instead", bind.Key, other.Cmd, groupName)
+						} else {
+							updated = append(updated[:i], updated[i+1:]...)
+							log.Printf("keymap: %v conflicts with %s in %s; ERD shortcut disabled", bind.Key, other.Cmd, groupName)
+						}
+					} else {
+						updated = append(updated[:i], updated[i+1:]...)
+						log.Printf("keymap: %v is already assigned to %s in %s; ERD shortcut disabled", bind.Key, other.Cmd, groupName)
 					}
-					updated = append(updated[:i], updated[i+1:]...)
 					break
 				}
 				break
