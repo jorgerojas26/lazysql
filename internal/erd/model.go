@@ -16,10 +16,18 @@ type Schema struct {
 }
 
 type Table struct {
-	Schema     string
-	Name       string
-	Columns    []Column
-	PrimaryKey []string
+	Schema            string
+	Name              string
+	Columns           []Column
+	PrimaryKey        []string
+	UniqueConstraints []UniqueConstraint
+}
+
+// UniqueConstraint contains the ordered columns of a declared unique key.
+// It is used only to determine relationship cardinality conservatively.
+type UniqueConstraint struct {
+	Name    string
+	Columns []string
 }
 
 type Column struct {
@@ -49,6 +57,19 @@ type Loader interface {
 	GetERDSchema(ctx context.Context, database string) (Schema, error)
 }
 
+// NeighborhoodLoader is an optional metadata capability for ERD views. The
+// returned schema contains the requested entity, its direct FK neighbors, and
+// every declared FK incident to the requested entity. It must not read rows.
+type NeighborhoodLoader interface {
+	GetERDNeighborhood(ctx context.Context, database string, table TableRef) (Schema, error)
+}
+
+// TableRef identifies a table without relying on a display-formatted name.
+type TableRef struct {
+	Schema string
+	Name   string
+}
+
 func (s Schema) Validate() error {
 	seen := map[string]Table{}
 	for _, t := range s.Tables {
@@ -70,6 +91,16 @@ func (s Schema) Validate() error {
 		for _, pk := range t.PrimaryKey {
 			if !cols[pk] {
 				return fmt.Errorf("missing primary-key column %q", pk)
+			}
+		}
+		for _, key := range t.UniqueConstraints {
+			if len(key.Columns) == 0 {
+				return fmt.Errorf("empty unique constraint %q in %q", key.Name, t.Name)
+			}
+			for _, column := range key.Columns {
+				if !cols[column] {
+					return fmt.Errorf("missing unique-key column %q in %q", column, t.Name)
+				}
 			}
 		}
 	}
