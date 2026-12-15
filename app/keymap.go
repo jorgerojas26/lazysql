@@ -87,6 +87,7 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'q'}, Cmd: cmd.Quit, Description: "Quit"},
 		},
 		TreeGroup: {
+			Bind{Key: Key{Char: 'D'}, Cmd: cmd.ExportERD, Description: "Export selected database as Mermaid ERD"},
 			Bind{Key: Key{Char: 'g'}, Cmd: cmd.GotoTop, Description: "Go to top"},
 			Bind{Key: Key{Char: 'G'}, Cmd: cmd.GotoBottom, Description: "Go to bottom"},
 			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.Execute, Description: "Open"},
@@ -269,6 +270,32 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 		updated, err := setBindings(bindings, group, groupName)
 		if err != nil {
 			return err
+		}
+		if groupKey == TreeGroup {
+			// A pre-existing user binding to D takes precedence over the new
+			// default. Users can explicitly assign ExportERD another key.
+			explicitERD := false
+			for name := range bindings {
+				if name == cmd.ExportERD.String() {
+					explicitERD = true
+				}
+			}
+			for i, bind := range updated {
+				if bind.Cmd != cmd.ExportERD {
+					continue
+				}
+				for j, other := range updated {
+					if i == j || bind.Key != other.Key {
+						continue
+					}
+					if explicitERD {
+						return fmt.Errorf("ExportERD key conflicts with %s in group %s", other.Cmd, groupName)
+					}
+					updated = append(updated[:i], updated[i+1:]...)
+					break
+				}
+				break
+			}
 		}
 
 		Keymaps.Groups[groupKey] = updated
