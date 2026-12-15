@@ -669,24 +669,25 @@ This works in both records tables and SQL editor results. `y` is unchanged: it c
 
 > Export All Results may reexecute the query and may take significant time. Unknown or potentially mutating statements offer visible-results export only. Press `Esc` during an export to cancel it; a cancelled or failed export leaves the requested destination unchanged.
 
-### Export a Mermaid ER diagram
+### View an entity relationship diagram
 
-1. Focus the database tree and select a **database** node.
-2. Press `D` to open **Export Mermaid ERD**.
-3. Choose a `.mmd` destination and confirm the export. An existing file requires an additional overwrite confirmation. Press `Esc` while exporting to cancel.
+1. Focus the database tree and select a database or table.
+2. Press `D` to open the ERD view.
 
-The export reads catalog metadata only: tables, columns, primary keys, and declared foreign keys. It does not read table records. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server include declared relationships and preserve composite key column order. ClickHouse exports entities and columns only because its primary key is not a relational constraint and it has no declared foreign keys. Views are excluded. Mermaid identifiers are generated deterministically; ordinary names appear in labels, while names Mermaid cannot represent directly are encoded in the diagram. Original database names remain unchanged in LazySQL's metadata model.
+Selecting a database shows its tables and declared foreign-key relationships. Selecting a table shows that table and tables directly connected to it by declared foreign keys. The view is scrollable; press `Esc` or `q` to close it. LazySQL reads catalog metadata only and does not read records or write an export file.
 
-Relationship cardinalities are deliberately conservative. The referenced side is optional when any source FK column is nullable and mandatory otherwise; the source side permits zero or more rows because no child-row count can be guaranteed. LazySQL does not infer uniqueness or relationships from column names. A reference to a table outside the selected database or unavailable through catalog permissions causes the export to fail with an error instead of drawing a misleading relationship. Exports are limited to 2,000 tables to bound catalog work; cancel and choose a smaller database if that limit is reached. Files are written through a temporary file in the destination directory.
+The diagram is rendered as a terminal text view; LazySQL does not embed a Mermaid renderer.
 
-The shortcut is configurable:
+The ERD view includes columns, types, primary keys, foreign keys, ordered column pairs for composite keys, and conservative relationship cardinalities. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server show declared relationships. ClickHouse shows tables and columns only. Views are excluded. LazySQL does not infer relationships from column names. A database is limited to 2,000 tables to bound catalog work.
+
+The shortcut is configurable (the existing `ExportERD` command name is retained for keymap compatibility):
 
 ```toml
 [keymap.Tree]
 ExportERD = "Ctrl-G"
 ```
 
-`Ctrl-D` is already assigned to `PageNext` in the tree. If your `[keymap.Tree]` assigns `D` to another action, that assignment takes precedence; set `ExportERD` explicitly to a free key such as `Ctrl-G`.
+`Ctrl-D` is assigned to `PageNext` in the tree. If an ERD shortcut conflicts with an existing tree shortcut, LazySQL preserves the existing action, logs a warning, and uses `D` when available. The default `D` binding is disabled if your own tree keymap already assigns `D` to another action.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -792,7 +793,7 @@ Search = "Ctrl-F"
 
 For single character keys, use the character directly (e.g., `"q"`, `"G"`, `"1"`, `"/"`). For special keys, use the [tcell key name](https://github.com/gdamore/tcell/blob/v2.7.4/key.go#L83) (e.g., `"Enter"`, `"Esc"`, `"Ctrl-S"`). Only key names defined in tcell are supported.
 
-Keybindings are scoped to the focused UI group. For example, `d` deletes a row in the Table group, while `D` exports an ERD in the Tree group. `Ctrl-D` pages down in the Tree group.
+Keybindings are scoped to the focused UI group. For example, `d` deletes a row in the Table group, while `D` opens the ERD view in the Tree group. `Ctrl-D` pages down in the Tree group.
 
 Group names are case-insensitive (`Home`, `home`, and `HOME` all work).
 
@@ -837,7 +838,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 
 | Default Key | Command | Description |
 | --- | --- | --- |
-| D | ExportERD | Export selected database as a Mermaid ER diagram |
+| D | ExportERD | View ERD for selected database or table |
 | g | GotoTop | Go to top |
 | G | GotoBottom | Go to bottom |
 | Enter | Execute | Open |
