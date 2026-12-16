@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/mattn/go-runewidth"
 	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/app"
@@ -14,31 +15,38 @@ import (
 )
 
 type ERDCanvasCallbacks struct {
-	OnExpand func(erd.TableRef)
-	OnExport func()
-	OnClose  func()
+	OnExpand                func(erd.TableRef)
+	OnExport                func()
+	OnClose                 func()
+	OnDisplayOptionsChanged func(showDataTypes, showNullability bool)
 }
 
 // ERDCanvas draws entity boxes and FK connectors on a scrollable tview box.
 type ERDCanvas struct {
 	*tview.Box
-	graph         erd.Graph
-	layout        erd.DiagramLayout
-	showCols      bool
-	panX          int
-	panY          int
-	viewportReady bool
-	selected      erd.TableRef
-	callbacks     ERDCanvasCallbacks
-	groupedFKs    map[string][]erd.ForeignKey
+	graph           erd.Graph
+	layout          erd.DiagramLayout
+	showCols        bool
+	showDataTypes   bool
+	showNullability bool
+	showKeyMarkers  bool
+	panX            int
+	panY            int
+	viewportReady   bool
+	selected        erd.TableRef
+	callbacks       ERDCanvasCallbacks
+	groupedFKs      map[string][]erd.ForeignKey
 }
 
-func NewERDCanvas(graph erd.Graph, callbacks ERDCanvasCallbacks) *ERDCanvas {
+func NewERDCanvas(graph erd.Graph, settings app.ERDSettings, callbacks ERDCanvasCallbacks) *ERDCanvas {
 	canvas := &ERDCanvas{
-		Box:       tview.NewBox().SetBorder(true).SetTitle(" ERD Diagram ").SetTitleAlign(tview.AlignLeft),
-		showCols:  true,
-		selected:  graph.Root,
-		callbacks: callbacks,
+		Box:             tview.NewBox().SetBorder(true).SetTitle(" ERD Diagram ").SetTitleAlign(tview.AlignLeft),
+		showCols:        true,
+		showDataTypes:   settings.ShowDataTypes,
+		showNullability: settings.ShowNullability,
+		showKeyMarkers:  settings.ShowKeyMarkers,
+		selected:        graph.Root,
+		callbacks:       callbacks,
 	}
 	canvas.SetBorderColor(app.Styles.PrimaryTextColor)
 	canvas.SetBackgroundColor(app.Styles.PrimitiveBackgroundColor)
@@ -54,12 +62,21 @@ func (canvas *ERDCanvas) SetGraph(graph erd.Graph) {
 	if !canvas.hasEntity(canvas.selected) {
 		canvas.selected = graph.Root
 	}
-	canvas.layout = erd.LayoutGraph(graph, erd.LayoutOptions{ShowColumns: canvas.showCols, MaxEntityWidth: 48})
+	canvas.rebuildLayout()
 	canvas.reserveSelfReferenceSpace()
 	canvas.groupedFKs = groupGraphForeignKeys(graph.Relationships)
 	if canvas.viewportReady {
 		canvas.keepSelectedVisible()
 	}
+}
+
+func (canvas *ERDCanvas) rebuildLayout() {
+	canvas.layout = erd.LayoutGraph(canvas.graph, erd.LayoutOptions{
+		ShowColumns: canvas.showCols, ShowDataTypes: canvas.showDataTypes,
+		ShowNullability: canvas.showNullability, ShowKeyMarkers: canvas.showKeyMarkers,
+		MaxEntityWidth: 48,
+	})
+	canvas.reserveSelfReferenceSpace()
 }
 
 // Self-reference connectors are routed just outside the entity box. Include
@@ -91,8 +108,28 @@ func (canvas *ERDCanvas) SelectEntity(ref erd.TableRef) {
 
 func (canvas *ERDCanvas) ToggleColumns() {
 	canvas.showCols = !canvas.showCols
-	canvas.layout = erd.LayoutGraph(canvas.graph, erd.LayoutOptions{ShowColumns: canvas.showCols, MaxEntityWidth: 48})
+	canvas.rebuildLayout()
 	canvas.keepSelectedVisible()
+}
+
+func (canvas *ERDCanvas) ToggleDataTypes() {
+	canvas.showDataTypes = !canvas.showDataTypes
+	canvas.rebuildLayout()
+	canvas.keepSelectedVisible()
+	canvas.notifyDisplayOptionsChanged()
+}
+
+func (canvas *ERDCanvas) ToggleNullability() {
+	canvas.showNullability = !canvas.showNullability
+	canvas.rebuildLayout()
+	canvas.keepSelectedVisible()
+	canvas.notifyDisplayOptionsChanged()
+}
+
+func (canvas *ERDCanvas) notifyDisplayOptionsChanged() {
+	if canvas.callbacks.OnDisplayOptionsChanged != nil {
+		canvas.callbacks.OnDisplayOptionsChanged(canvas.showDataTypes, canvas.showNullability)
+	}
 }
 
 func (canvas *ERDCanvas) Draw(screen tcell.Screen) {
@@ -165,21 +202,30 @@ func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position 
 		if row >= position.Height-1 {
 			break
 		}
-		markers := make([]string, 0, 2)
-		if containsERDColumn(position.Table.PrimaryKey, column.Name) {
-			markers = append(markers, "PK")
+		parts := make([]string, 0, 5)
+		if canvas.showKeyMarkers {
+			if containsERDColumn(position.Table.PrimaryKey, column.Name) {
+				parts = append(parts, "PK")
+			}
+			if fkColumns[column.Name] {
+				parts = append(parts, "FK")
+			}
+			if isUniqueERDColumn(position.Table, column.Name) {
+				parts = append(parts, "UQ")
+			}
 		}
-		if fkColumns[column.Name] {
-			markers = append(markers, "FK")
+		parts = append(parts, column.Name)
+		if canvas.showDataTypes {
+			parts = append(parts, column.Type)
 		}
-		if isUniqueERDColumn(position.Table, column.Name) {
-			markers = append(markers, "UQ")
+		if canvas.showNullability {
+			if column.Nullable {
+				parts = append(parts, "NULL")
+			} else {
+				parts = append(parts, "NOT NULL")
+			}
 		}
-		nullability := "NULL"
-		if !column.Nullable {
-			nullability = "NOT NULL"
-		}
-		line := strings.TrimSpace(strings.Join(markers, "/") + " " + column.Name + "  " + column.Type + "  " + nullability)
+		line := strings.TrimSpace(strings.Join(parts, "  "))
 		canvas.drawString(screen, clip, x+1, y+row, position.Width-2, line, style)
 	}
 }
@@ -357,10 +403,14 @@ func cardinalityMarker(value string) rune {
 }
 
 func (canvas *ERDCanvas) drawString(screen tcell.Screen, clip erdClip, x, y, maxWidth int, value string, style tcell.Style) {
+	if maxWidth <= 0 || y < clip.Y || y >= clip.Y+clip.Height {
+		return
+	}
+	value = runewidth.Truncate(value, maxWidth, "…")
 	cell := 0
 	for _, r := range value {
-		width := tview.TaggedStringWidth(string(r))
-		if width < 1 {
+		width := runewidth.RuneWidth(r)
+		if width <= 0 {
 			continue
 		}
 		if cell+width > maxWidth {
@@ -404,6 +454,10 @@ func (canvas *ERDCanvas) captureInput(event *tcell.EventKey) *tcell.EventKey {
 		canvas.panX += 2
 	case commands.ERDToggleColumns:
 		canvas.ToggleColumns()
+	case commands.ERDToggleDataTypes:
+		canvas.ToggleDataTypes()
+	case commands.ERDToggleNullability:
+		canvas.ToggleNullability()
 	case commands.ERDExportMermaid:
 		if canvas.callbacks.OnExport != nil {
 			canvas.callbacks.OnExport()
