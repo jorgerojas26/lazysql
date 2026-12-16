@@ -3,6 +3,8 @@ package erd
 import (
 	"reflect"
 	"testing"
+
+	"github.com/mattn/go-runewidth"
 )
 
 func TestLayoutGraphIsDeterministicAndDoesNotOverlap(t *testing.T) {
@@ -48,6 +50,16 @@ func TestLayoutGraphIsDeterministicAndDoesNotOverlap(t *testing.T) {
 	}
 	if again := LayoutGraph(graph, options); !reflect.DeepEqual(layout, again) {
 		t.Fatal("identical graph inputs produced different layouts")
+	}
+}
+
+func TestLayoutGraphUsesTerminalCellWidthsForUnicodeNames(t *testing.T) {
+	table := Table{Schema: "public", Name: "顧客", Columns: []Column{{Name: "氏名", Type: "文字列"}}}
+	graph := Graph{Root: TableRef{Schema: table.Schema, Name: table.Name}, Entities: []GraphEntity{{Table: table}}}
+	layout := LayoutGraph(graph, LayoutOptions{ShowColumns: true, MaxEntityWidth: 48})
+	want := runewidth.StringWidth("顧客") + 4
+	if layout.Entities[0].Width < want {
+		t.Fatalf("box width %d is smaller than the terminal-cell title width %d", layout.Entities[0].Width, want)
 	}
 }
 
