@@ -27,9 +27,20 @@ type Graph struct {
 // SourceToTarget is the number of referenced target rows for each source row;
 // TargetToSource is the number of source rows for each target row.
 type RelationshipCardinality struct {
-	SourceToTarget string
-	TargetToSource string
+	SourceToTarget Multiplicity
+	TargetToSource Multiplicity
 }
+
+// Multiplicity is the schema-provable number of related rows at one end.
+type Multiplicity string
+
+const (
+	MultiplicityExactlyOne Multiplicity = "1"
+	MultiplicityZeroOrOne  Multiplicity = "0..1"
+	MultiplicityZeroOrMany Multiplicity = "0..*"
+	MultiplicityOneOrMany  Multiplicity = "1..*"
+	MultiplicityUnknown    Multiplicity = "unknown"
+)
 
 // BuildGraph selects entities and declared relationships up to maxDepth from
 // root. The search treats FK edges as traversable in either direction.
@@ -151,41 +162,69 @@ func MergeSchemas(base, additional Schema) (Schema, error) {
 	return result, nil
 }
 
-// Cardinality returns known FK cardinalities. A unique constraint on the
-// source FK columns proves at most one source row per target. Without it the
-// inverse side remains many. Nullable source columns make the FK optional.
+// Cardinality returns only multiplicities supported by declared metadata.
+// A non-null FK source tuple references exactly one target; nullable tuples
+// may reference zero or one. A unique source tuple proves at most one source
+// per target, but an FK cannot prove that any target has a related source row.
 func Cardinality(schema Schema, fk ForeignKey) (RelationshipCardinality, error) {
+	unknown := RelationshipCardinality{SourceToTarget: MultiplicityUnknown, TargetToSource: MultiplicityUnknown}
 	source := findTable(schema.Tables, fk.FromSchema, fk.FromTable)
 	target := findTable(schema.Tables, fk.ToSchema, fk.ToTable)
-	if source.Name == "" || target.Name == "" {
-		return RelationshipCardinality{}, fmt.Errorf("foreign-key endpoint metadata is missing")
+	if source.Name == "" || target.Name == "" || len(fk.Pairs) == 0 {
+		return unknown, nil
 	}
 	columns := make([]string, len(fk.Pairs))
 	optional := false
+	completeNullability := true
+	completePairs := true
+	seenFrom, seenTo := make(map[string]bool, len(fk.Pairs)), make(map[string]bool, len(fk.Pairs))
 	for i, pair := range fk.Pairs {
+		if pair.From == "" || pair.To == "" || seenFrom[pair.From] || seenTo[pair.To] || !hasColumn(target, pair.To) {
+			completePairs = false
+		}
+		seenFrom[pair.From], seenTo[pair.To] = true, true
 		columns[i] = pair.From
+		found := false
 		for _, column := range source.Columns {
-			if column.Name == pair.From && column.Nullable {
-				optional = true
+			if column.Name == pair.From {
+				found = true
+				if !column.NullabilityKnown {
+					completeNullability = false
+				}
+				if column.Nullable {
+					optional = true
+				}
+				break
 			}
 		}
+		if !found {
+			completeNullability = false
+			completePairs = false
+		}
 	}
-	sourceToTarget := "1"
-	if optional {
-		sourceToTarget = "0..1"
+	if !completePairs {
+		return unknown, nil
 	}
-	targetToSource := "0..*"
+	if completeNullability {
+		if optional {
+			unknown.SourceToTarget = MultiplicityZeroOrOne
+		} else {
+			unknown.SourceToTarget = MultiplicityExactlyOne
+		}
+	}
+	uniqueSourceTuple := sameColumns(source.PrimaryKey, columns)
 	for _, key := range source.UniqueConstraints {
 		if sameColumns(key.Columns, columns) {
-			targetToSource = "0..1"
+			uniqueSourceTuple = true
 			break
 		}
 	}
-	// A primary key can itself be the FK's unique source key.
-	if sameColumns(source.PrimaryKey, columns) {
-		targetToSource = "0..1"
+	if uniqueSourceTuple {
+		unknown.TargetToSource = MultiplicityZeroOrOne
+	} else if source.KeysKnown {
+		unknown.TargetToSource = MultiplicityZeroOrMany
 	}
-	return RelationshipCardinality{SourceToTarget: sourceToTarget, TargetToSource: targetToSource}, nil
+	return unknown, nil
 }
 
 func refKey(ref TableRef) string { return ref.Schema + "\x00" + ref.Name }
