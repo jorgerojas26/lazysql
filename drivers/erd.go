@@ -168,6 +168,7 @@ func (c erdCatalog) loadTable(ctx context.Context, database string, ref erd.Tabl
 	if err != nil {
 		return erd.Table{}, fmt.Errorf("unique constraints for %s: %w", lookup, err)
 	}
+	table.KeysKnown = true
 	return table, nil
 }
 
@@ -321,12 +322,23 @@ func erdColumns(provider string, rows [][]string) ([]erd.Column, error) {
 		if nullable >= 0 && nullable < len(r) {
 			v := strings.ToUpper(r[nullable])
 			if provider == DriverSqlite {
-				col.Nullable = v == "0"
+				switch v {
+				case "0":
+					col.Nullable, col.NullabilityKnown = true, true
+				case "1":
+					col.Nullable, col.NullabilityKnown = false, true
+				}
 			} else {
-				col.Nullable = v == "YES" || v == "TRUE" || v == "1"
+				switch v {
+				case "YES", "TRUE", "1":
+					col.Nullable, col.NullabilityKnown = true, true
+				case "NO", "FALSE", "0":
+					col.Nullable, col.NullabilityKnown = false, true
+				}
 			}
 		} else if provider == DriverClickHouse {
 			col.Nullable = strings.HasPrefix(strings.TrimSpace(strings.ToLower(col.Type)), "nullable(")
+			col.NullabilityKnown = true
 		}
 		result = append(result, col)
 	}
@@ -467,13 +479,13 @@ func (c erdCatalog) uniqueConstraints(ctx context.Context, database, schema, tab
 	var args []any
 	switch c.provider {
 	case DriverPostgres:
-		query = `SELECT tc.constraint_name,kcu.column_name,kcu.ordinal_position FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_catalog=tc.constraint_catalog AND kcu.constraint_schema=tc.constraint_schema AND kcu.constraint_name=tc.constraint_name AND kcu.table_schema=tc.table_schema AND kcu.table_name=tc.table_name WHERE tc.constraint_type='UNIQUE' AND tc.table_catalog=$1 AND tc.table_schema=$2 AND tc.table_name=$3 ORDER BY tc.constraint_name,kcu.ordinal_position`
-		args = []any{database, schema, table}
+		query = `SELECT i.relname,a.attname,k.ord::integer FROM pg_class t JOIN pg_namespace s ON s.oid=t.relnamespace JOIN pg_index ix ON ix.indrelid=t.oid JOIN pg_class i ON i.oid=ix.indexrelid JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum,ord) ON k.ord<=ix.indnkeyatts JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum WHERE s.nspname=$1 AND t.relname=$2 AND ix.indisunique AND NOT ix.indisprimary AND ix.indisvalid AND ix.indisready AND ix.indpred IS NULL AND NOT EXISTS (SELECT 1 FROM unnest(ix.indkey) WITH ORDINALITY AS keycol(attnum,ord) WHERE keycol.ord<=ix.indnkeyatts AND keycol.attnum<=0) ORDER BY i.relname,k.ord`
+		args = []any{schema, table}
 	case DriverMySQL:
 		query = `SELECT tc.CONSTRAINT_NAME,kcu.COLUMN_NAME,kcu.ORDINAL_POSITION FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.KEY_COLUMN_USAGE kcu ON kcu.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND kcu.CONSTRAINT_NAME=tc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA=tc.TABLE_SCHEMA AND kcu.TABLE_NAME=tc.TABLE_NAME WHERE tc.CONSTRAINT_TYPE='UNIQUE' AND tc.TABLE_SCHEMA=? AND tc.TABLE_NAME=? ORDER BY tc.CONSTRAINT_NAME,kcu.ORDINAL_POSITION`
 		args = []any{database, table}
 	case DriverMSSQL:
-		query = `SELECT k.name,c.name,ic.key_ordinal FROM sys.key_constraints k JOIN sys.tables t ON t.object_id=k.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=t.object_id AND ic.index_id=k.unique_index_id JOIN sys.columns c ON c.object_id=t.object_id AND c.column_id=ic.column_id WHERE k.type='UQ' AND s.name=@p1 AND t.name=@p2 ORDER BY k.name,ic.key_ordinal`
+		query = `SELECT i.name,c.name,ic.key_ordinal FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.is_unique=1 AND i.is_primary_key=0 AND i.is_disabled=0 AND i.has_filter=0 AND ic.is_included_column=0 AND ic.key_ordinal>0 AND s.name=@p1 AND t.name=@p2 ORDER BY i.name,ic.key_ordinal`
 		args = []any{schema, table}
 	default:
 		return nil, fmt.Errorf("unsupported ERD provider %q", c.provider)
