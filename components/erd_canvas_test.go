@@ -12,8 +12,8 @@ import (
 )
 
 func TestERDCanvasDrawsConnectedEntityBoxesAndSupportsNavigation(t *testing.T) {
-	parent := erd.Table{Schema: "public", Name: "parent", Columns: []erd.Column{{Name: "id", Type: "integer"}}, PrimaryKey: []string{"id"}}
-	child := erd.Table{Schema: "public", Name: "child", Columns: []erd.Column{{Name: "parent_id", Type: "integer"}}}
+	parent := erd.Table{Schema: "public", Name: "parent", Columns: []erd.Column{{Name: "id", Type: "integer", NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true}
+	child := erd.Table{Schema: "public", Name: "child", Columns: []erd.Column{{Name: "parent_id", Type: "integer", NullabilityKnown: true}}, KeysKnown: true}
 	schema := erd.Schema{Database: "shop", Tables: []erd.Table{parent, child}, ForeignKeys: []erd.ForeignKey{{
 		Name: "fk_child_parent", FromSchema: "public", FromTable: "child", ToSchema: "public", ToTable: "parent", Pairs: []erd.ColumnPair{{From: "parent_id", To: "id"}},
 	}}}
@@ -141,6 +141,22 @@ func TestERDCanvasTruncatesLongNamesWithoutChangingMetadata(t *testing.T) {
 	}
 	if got := canvas.graph.Entities[0].Table.Columns[0].Name; got != longName {
 		t.Fatalf("display truncation changed the metadata name to %q", got)
+	}
+}
+
+func TestERDCanvasSeparatesOptionalAndUnknownCardinalityMarkers(t *testing.T) {
+	for _, tc := range []struct {
+		value erd.Multiplicity
+		want  rune
+	}{
+		{erd.MultiplicityExactlyOne, '1'},
+		{erd.MultiplicityZeroOrOne, 'o'},
+		{erd.MultiplicityZeroOrMany, '*'},
+		{erd.MultiplicityUnknown, '?'},
+	} {
+		if got := cardinalityMarker(tc.value); got != tc.want {
+			t.Errorf("cardinalityMarker(%q) = %q, want %q", tc.value, got, tc.want)
+		}
 	}
 }
 
