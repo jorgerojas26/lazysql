@@ -676,9 +676,21 @@ This works in both records tables and SQL editor results. `y` is unchanged: it c
 
 Selecting a table opens a graphical terminal diagram: the selected table is highlighted and connected by lines to tables with declared incoming or outgoing foreign keys. It starts with direct relationships; select a related entity and press `Enter` to expand another level. Use `j`/`k` to select entities, the arrow keys to move the canvas, and `c` to fold or unfold columns. Press `m` to export the current graph as a Mermaid `.mmd` file. LazySQL asks before replacing an existing file. The export includes every column for the entities in the graph, even when columns are folded in the terminal.
 
-Entity boxes show table and schema names, columns, types, nullability, and PK/FK/unique markers. Composite foreign-key columns retain their declared order. Cardinalities are shown only where metadata supports them; one-to-one requires a declared unique key. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server show declared relationships. ClickHouse shows entities and columns without FK relationships. LazySQL reads catalog metadata only; it never reads row values or infers relations from column names. Views are excluded.
+The graph uses a compact view by default: table and column names plus PK/FK/UQ markers. Press `t` to show or hide data types and `n` to show or hide nullability; the display is recalculated immediately and these preferences are saved. The diagram keeps complete metadata internally, and Mermaid exports retain types and nullability regardless of the visible options. Long labels are truncated only in the terminal view. Composite foreign-key columns retain their declared order. Cardinalities are shown only where metadata supports them; one-to-one requires a declared unique key. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server show declared relationships. ClickHouse shows entities and columns without FK relationships. LazySQL reads catalog metadata only; it never reads row values or infers relations from column names. Views are excluded.
 
 The selected-table view loads its direct neighborhood incrementally. Expanding an entity loads that entity's catalog metadata and direct neighbors. Database-level browsing keeps the existing bounded full-catalog view.
+
+Display preferences and initial relationship depth can be configured in `config.toml`:
+
+```toml
+[erd]
+show_data_types = false
+show_nullability = false
+show_key_markers = true
+initial_depth = 1
+```
+
+The initial depth defaults to `1` and accepts values from `0` through `5`. Higher initial depths load each relationship layer incrementally and may take longer for highly connected databases. These options are independent of the active theme.
 
 Opening the view uses the configurable tree shortcut (the existing `ExportERD` command name is retained for keymap compatibility):
 
@@ -701,6 +713,8 @@ ERDPanDown = "Down"
 ERDPanLeft = "Left"
 ERDPanRight = "Right"
 ERDToggleColumns = "c"
+ERDToggleDataTypes = "t"
+ERDToggleNullability = "n"
 ERDExportMermaid = "m"
 ERDClose = "Esc"
 ```
@@ -887,6 +901,8 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 | Left | ERDPanLeft | Move ERD canvas left |
 | Right | ERDPanRight | Move ERD canvas right |
 | c | ERDToggleColumns | Fold/unfold ERD columns |
+| t | ERDToggleDataTypes | Show/hide ERD data types |
+| n | ERDToggleNullability | Show/hide ERD nullability |
 | m | ERDExportMermaid | Export current ERD graph as Mermaid |
 | Esc | ERDClose | Close ERD viewer |
 
