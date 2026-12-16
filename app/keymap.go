@@ -117,6 +117,8 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Code: tcell.KeyLeft}, Cmd: cmd.ERDPanLeft, Description: "Move ERD canvas left"},
 			Bind{Key: Key{Code: tcell.KeyRight}, Cmd: cmd.ERDPanRight, Description: "Move ERD canvas right"},
 			Bind{Key: Key{Char: 'c'}, Cmd: cmd.ERDToggleColumns, Description: "Fold/unfold ERD columns"},
+			Bind{Key: Key{Char: 't'}, Cmd: cmd.ERDToggleDataTypes, Description: "Show/hide ERD data types"},
+			Bind{Key: Key{Char: 'n'}, Cmd: cmd.ERDToggleNullability, Description: "Show/hide ERD nullability"},
 			Bind{Key: Key{Char: 'm'}, Cmd: cmd.ERDExportMermaid, Description: "Export current ERD graph as Mermaid"},
 			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.ERDClose, Description: "Close ERD viewer"},
 		},
@@ -335,12 +337,41 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 			}
 		}
 		if groupKey == ERDGroup {
-			seen := make(map[Key]cmd.Command, len(updated))
-			for _, bind := range updated {
-				if previous, exists := seen[bind.Key]; exists && previous != bind.Cmd {
-					return fmt.Errorf("key %s conflicts between %s and %s in group %s", bind.Key, previous, bind.Cmd, groupName)
+			explicit := make(map[string]bool, len(bindings))
+			for name := range bindings {
+				explicit[name] = true
+			}
+			for {
+				resolved := false
+				for i := 0; i < len(updated) && !resolved; i++ {
+					for j := i + 1; j < len(updated); j++ {
+						if updated[i].Key != updated[j].Key || updated[i].Cmd == updated[j].Cmd {
+							continue
+						}
+						left, right := updated[i], updated[j]
+						leftExplicit := explicit[left.Cmd.String()]
+						rightExplicit := explicit[right.Cmd.String()]
+						if leftExplicit && rightExplicit {
+							return fmt.Errorf("key %s conflicts between %s and %s in group %s", left.Key, left.Cmd, right.Cmd, groupName)
+						}
+						if !leftExplicit && !rightExplicit {
+							return fmt.Errorf("default key %s conflicts between %s and %s in group %s", left.Key, left.Cmd, right.Cmd, groupName)
+						}
+						drop := i
+						preserved := right
+						if leftExplicit {
+							drop = j
+							preserved = left
+						}
+						log.Printf("keymap: %v assigned to %s in %s; disabling conflicting default %s", left.Key, preserved.Cmd, groupName, updated[drop].Cmd)
+						updated = append(updated[:drop], updated[drop+1:]...)
+						resolved = true
+						break
+					}
 				}
-				seen[bind.Key] = bind.Cmd
+				if !resolved {
+					break
+				}
 			}
 		}
 
