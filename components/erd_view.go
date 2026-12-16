@@ -190,7 +190,7 @@ func newERDBrowser(schema erd.Schema, selectedSchema, selectedName string) *erdB
 				links++
 			}
 		}
-		list.AddItem(displayERDTableName(schema.Database, table.Schema, table.Name), fmt.Sprintf("%d columns · %d links", len(table.Columns), links), 0, nil)
+		list.AddItem(displayERDTableName(schema.Database, table.Schema, table.Name), fmt.Sprintf("%d columns · %d foreign keys", len(table.Columns), links), 0, nil)
 	}
 	list.SetChangedFunc(func(index int, _ string, _ string, _ rune) { browser.update(index) })
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -309,7 +309,7 @@ func (browser *erdBrowser) update(index int) {
 
 func formatERDEntity(schema erd.Schema, table erd.Table) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "%-5s %-28s %-20s %s\n", "KEY", "COLUMN", "TYPE", "NULLABILITY")
+	fmt.Fprintf(&out, "%-8s %-28s %-20s %s\n", "KEYS", "COLUMN", "DATA TYPE", "NULL ALLOWED")
 	fkColumns := map[string]bool{}
 	for _, fk := range schema.ForeignKeys {
 		if fk.FromSchema == table.Schema && fk.FromTable == table.Name {
@@ -331,50 +331,73 @@ func formatERDEntity(schema erd.Schema, table erd.Table) string {
 		if fkColumns[column.Name] {
 			keys = append(keys, "FK")
 		}
-		nullability := "NULL"
-		if !column.Nullable {
-			nullability = "NOT NULL"
+		isPrimary := containsERDColumn(table.PrimaryKey, column.Name)
+		if !isPrimary && isUniqueERDColumn(table, column.Name) {
+			keys = append(keys, "UQ")
 		}
-		fmt.Fprintf(&out, "%-5s %-28s %-20s %s\n", strings.Join(keys, "/"), displayERDIdentifier(column.Name), column.Type, nullability)
+		nullAllowed := "No"
+		if column.Nullable {
+			nullAllowed = "Yes"
+		}
+		fmt.Fprintf(&out, "%-8s %-28s %-20s %s\n", strings.Join(keys, "/"), displayERDIdentifier(column.Name), column.Type, nullAllowed)
 	}
 	return out.String()
 }
 
 func formatERDRelations(schema erd.Schema, table erd.Table) string {
 	var out strings.Builder
-	write := func(title string, fk erd.ForeignKey, fromCurrent bool) {
-		relatedSchema, relatedName := fk.FromSchema, fk.FromTable
-		if fromCurrent {
-			relatedSchema, relatedName = fk.ToSchema, fk.ToTable
-		}
+	write := func(fk erd.ForeignKey, outgoing bool) {
+		source := displayERDTableName(schema.Database, fk.FromSchema, fk.FromTable)
+		target := displayERDTableName(schema.Database, fk.ToSchema, fk.ToTable)
 		cardinalities, _ := erd.Cardinality(schema, fk)
-		multiplicity := cardinalities.SourceToTarget
-		if !fromCurrent {
-			multiplicity = cardinalities.TargetToSource
+		if outgoing {
+			fmt.Fprintf(&out, "OUTGOING · %s → %s\n", source, target)
+			fmt.Fprintf(&out, "  Per %s row → %s rows: %s.\n", source, target, describeERDMultiplicity(cardinalities.SourceToTarget))
+		} else {
+			fmt.Fprintf(&out, "INCOMING · %s → %s\n", source, target)
+			fmt.Fprintf(&out, "  Per %s row ← %s rows: %s.\n", target, source, describeERDMultiplicity(cardinalities.TargetToSource))
 		}
-		fmt.Fprintf(&out, "%s %s  (%s related rows)\n", title, displayERDTableName(schema.Database, relatedSchema, relatedName), multiplicity)
+		fromColumns := make([]string, 0, len(fk.Pairs))
+		toColumns := make([]string, 0, len(fk.Pairs))
 		for _, pair := range fk.Pairs {
-			fmt.Fprintf(&out, "  %s  →  %s\n", displayERDIdentifier(pair.From), displayERDIdentifier(pair.To))
+			fromColumns = append(fromColumns, displayERDIdentifier(pair.From))
+			toColumns = append(toColumns, displayERDIdentifier(pair.To))
 		}
+		fmt.Fprintf(&out, "  FK columns: %s → %s\n", strings.Join(fromColumns, ", "), strings.Join(toColumns, ", "))
 		if fk.Name != "" {
-			fmt.Fprintf(&out, "  constraint: %s\n", displayERDIdentifier(fk.Name))
+			fmt.Fprintf(&out, "  Constraint: %s\n", displayERDIdentifier(fk.Name))
 		}
 		out.WriteByte('\n')
 	}
 	for _, fk := range schema.ForeignKeys {
 		if fk.FromSchema == table.Schema && fk.FromTable == table.Name {
-			write("REFERENCES", fk, true)
+			write(fk, true)
 		}
 	}
 	for _, fk := range schema.ForeignKeys {
 		if fk.ToSchema == table.Schema && fk.ToTable == table.Name {
-			write("REFERENCED BY", fk, false)
+			write(fk, false)
 		}
 	}
 	if out.Len() == 0 {
-		return "No declared foreign-key relationships for this table.\n"
+		return "No declared foreign keys connect this table.\n"
 	}
 	return out.String()
+}
+
+func describeERDMultiplicity(value erd.Multiplicity) string {
+	switch value {
+	case erd.MultiplicityExactlyOne:
+		return "1 (exactly one)"
+	case erd.MultiplicityZeroOrOne:
+		return "0..1 (zero or one; optional)"
+	case erd.MultiplicityZeroOrMany:
+		return "0..* (zero or more)"
+	case erd.MultiplicityOneOrMany:
+		return "1..* (one or more)"
+	default:
+		return "? (unknown; metadata is insufficient)"
+	}
 }
 
 func displayERDTableName(database, schema, name string) string {
