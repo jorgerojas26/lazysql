@@ -24,7 +24,7 @@ func RenderMermaid(graph Graph) (string, error) {
 	if len(schema.Tables) == 0 {
 		return "", errors.New("cannot render an empty ERD graph")
 	}
-	if err := schema.Validate(); err != nil {
+	if err := (Schema{Database: schema.Database, Tables: schema.Tables}).Validate(); err != nil {
 		return "", err
 	}
 	if _, found := findGraphEntity(graph.Entities, graph.Root); !found {
@@ -111,9 +111,6 @@ func RenderMermaid(graph Graph) (string, error) {
 		}
 		from := ids[refKey(TableRef{Schema: fk.FromSchema, Name: fk.FromTable})]
 		to := ids[refKey(TableRef{Schema: fk.ToSchema, Name: fk.ToTable})]
-		if from == "" || to == "" {
-			return "", fmt.Errorf("foreign key %q references an entity outside the current graph", fk.Name)
-		}
 		label := fk.Name
 		if label == "" {
 			label = fmt.Sprintf("foreign_key_%d", index+1)
@@ -125,7 +122,13 @@ func RenderMermaid(graph Graph) (string, error) {
 			}
 			label += " (" + strings.Join(pairs, ", ") + ")"
 		}
-		fmt.Fprintf(&out, "  %s %s--%s %s : %s\n", from, mermaidCardinality(cardinality.TargetToSource), mermaidCardinality(cardinality.SourceToTarget), to, mermaidQuoted(label))
+		left, leftKnown := mermaidCardinality(cardinality.TargetToSource)
+		right, rightKnown := mermaidCardinality(cardinality.SourceToTarget)
+		if from == "" || to == "" || !leftKnown || !rightKnown {
+			out.WriteString("  %% Relationship " + mermaidQuoted(label) + " omitted: cardinality metadata is unknown\n")
+			continue
+		}
+		fmt.Fprintf(&out, "  %s %s--%s %s : %s\n", from, left, right, to, mermaidQuoted(label))
 	}
 	return out.String(), nil
 }
@@ -200,16 +203,18 @@ func mermaidTableDisplayName(table Table) string {
 	return table.Schema + "." + table.Name
 }
 
-func mermaidCardinality(value string) string {
+func mermaidCardinality(value Multiplicity) (string, bool) {
 	switch value {
-	case "1":
-		return "||"
-	case "0..1":
-		return "o|"
-	case "1..*":
-		return "|{"
+	case MultiplicityExactlyOne:
+		return "||", true
+	case MultiplicityZeroOrOne:
+		return "o|", true
+	case MultiplicityZeroOrMany:
+		return "o{", true
+	case MultiplicityOneOrMany:
+		return "|{", true
 	default:
-		return "o{"
+		return "", false
 	}
 }
 
