@@ -491,8 +491,48 @@ func TestERDViewerKeymapIsConfigurableAndScoped(t *testing.T) {
 func TestERDViewerRejectsConflictingBindings(t *testing.T) {
 	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
 	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
-	err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDSelectNext": "c"}})
+	err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDSelectNext": "c", "ERDToggleColumns": "c"}})
 	if err == nil || !strings.Contains(err.Error(), "conflicts") {
 		t.Fatalf("expected duplicate ERD key to be rejected, got %v", err)
+	}
+}
+
+func TestERDDetailShortcutsAreConfigurableAndScoped(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
+	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 't', tcell.ModNone)); got != cmd.ERDToggleDataTypes {
+		t.Fatalf("default t command = %s", got)
+	}
+	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'n', tcell.ModNone)); got != cmd.ERDToggleNullability {
+		t.Fatalf("default n command = %s", got)
+	}
+	if err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDToggleDataTypes": "x", "ERDToggleNullability": "y"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone)); got != cmd.ERDToggleDataTypes {
+		t.Fatalf("custom type toggle command = %s", got)
+	}
+	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'y', tcell.ModNone)); got != cmd.ERDToggleNullability {
+		t.Fatalf("custom nullability toggle command = %s", got)
+	}
+	if got := Keymaps.Group(TreeGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 't', tcell.ModNone)); got == cmd.ERDToggleDataTypes {
+		t.Fatal("ERD detail shortcut leaked into the tree keymap")
+	}
+}
+
+func TestERDDetailDefaultsDoNotOverrideExistingCustomKeys(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDToggleColumns": "t"}}); err != nil {
+		t.Fatalf("existing shortcut configuration should remain valid: %v", err)
+	}
+	group := Keymaps.Group(ERDGroup)
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 't', tcell.ModNone)); got != cmd.ERDToggleColumns {
+		t.Fatalf("existing custom t binding was changed to %s", got)
+	}
+	for _, bind := range group {
+		if bind.Cmd == cmd.ERDToggleDataTypes && bind.Key == (Key{Char: 't'}) {
+			t.Fatal("new default type shortcut silently collided with an existing custom binding")
+		}
 	}
 }
