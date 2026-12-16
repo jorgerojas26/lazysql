@@ -63,6 +63,44 @@ func TestERDManualFixtures(t *testing.T) {
 			if len(schema.Tables) < 4 || len(schema.ForeignKeys) < 4 {
 				t.Fatalf("incomplete fixture ERD: %d tables, %d FKs", len(schema.Tables), len(schema.ForeignKeys))
 			}
+			for _, fk := range schema.ForeignKeys {
+				cardinality, err := erd.Cardinality(schema, fk)
+				if err != nil {
+					t.Fatalf("cardinality for %s: %v", fk.Name, err)
+				}
+				if cardinality.SourceToTarget == erd.MultiplicityUnknown || cardinality.TargetToSource == erd.MultiplicityUnknown {
+					t.Errorf("fixture FK %s has unknown cardinality: %+v", fk.Name, cardinality)
+				}
+				if fk.FromTable == "master_products" && fk.ToTable == "empresas" &&
+					(cardinality.SourceToTarget != erd.MultiplicityZeroOrOne || cardinality.TargetToSource != erd.MultiplicityZeroOrMany) {
+					t.Errorf("nullable FK in composite unique key should be 0..1 to empresas and 0..* back, got %+v", cardinality)
+				}
+			}
+			if provider, ok := driver.(erd.NeighborhoodLoader); ok {
+				for _, table := range schema.Tables {
+					if table.Name != "master_products" {
+						continue
+					}
+					neighborhood, err := provider.GetERDNeighborhood(ctx, connection.DBName, erd.TableRef{Schema: table.Schema, Name: table.Name})
+					if err != nil {
+						t.Fatalf("load master_products neighborhood: %v", err)
+					}
+					for _, fk := range neighborhood.ForeignKeys {
+						cardinality, err := erd.Cardinality(neighborhood, fk)
+						if err != nil {
+							t.Fatalf("neighborhood cardinality for %s: %v", fk.Name, err)
+						}
+						if cardinality.SourceToTarget == erd.MultiplicityUnknown || cardinality.TargetToSource == erd.MultiplicityUnknown {
+							t.Errorf("neighborhood FK %s has unknown cardinality: %+v", fk.Name, cardinality)
+						}
+						if fk.FromTable == "master_products" && fk.ToTable == "empresas" &&
+							(cardinality.SourceToTarget != erd.MultiplicityZeroOrOne || cardinality.TargetToSource != erd.MultiplicityZeroOrMany) {
+							t.Errorf("neighborhood nullable FK in composite unique key should be 0..1 to empresas and 0..* back, got %+v", cardinality)
+						}
+					}
+					break
+				}
+			}
 			if _, err := erd.Render(schema); err != nil {
 				t.Fatal(err)
 			}
