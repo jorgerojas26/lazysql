@@ -95,6 +95,21 @@ const (
 
 	// Export
 	ExportCSV
+	ExportERD
+
+	// ERD viewer
+	ERDSelectPrevious
+	ERDSelectNext
+	ERDExpand
+	ERDPanUp
+	ERDPanDown
+	ERDPanLeft
+	ERDPanRight
+	ERDToggleColumns
+	ERDToggleDataTypes
+	ERDToggleNullability
+	ERDExportMermaid
+	ERDClose
 
 	// Foreign keys
 	ForeignKeyJump
@@ -264,6 +279,32 @@ func (c Command) String() string {
 		return "ToggleJSONViewerWrap"
 	case ExportCSV:
 		return "ExportCSV"
+	case ExportERD:
+		return "ExportERD"
+	case ERDSelectPrevious:
+		return "ERDSelectPrevious"
+	case ERDSelectNext:
+		return "ERDSelectNext"
+	case ERDExpand:
+		return "ERDExpand"
+	case ERDPanUp:
+		return "ERDPanUp"
+	case ERDPanDown:
+		return "ERDPanDown"
+	case ERDPanLeft:
+		return "ERDPanLeft"
+	case ERDPanRight:
+		return "ERDPanRight"
+	case ERDToggleColumns:
+		return "ERDToggleColumns"
+	case ERDToggleDataTypes:
+		return "ERDToggleDataTypes"
+	case ERDToggleNullability:
+		return "ERDToggleNullability"
+	case ERDExportMermaid:
+		return "ERDExportMermaid"
+	case ERDClose:
+		return "ERDClose"
 	case ForeignKeyJump:
 		return "ForeignKeyJump"
 	case ColumnVisibility:
