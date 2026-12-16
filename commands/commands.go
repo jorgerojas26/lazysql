@@ -106,6 +106,8 @@ const (
 	ERDPanLeft
 	ERDPanRight
 	ERDToggleColumns
+	ERDToggleDataTypes
+	ERDToggleNullability
 	ERDExportMermaid
 	ERDClose
 
@@ -295,6 +297,10 @@ func (c Command) String() string {
 		return "ERDPanRight"
 	case ERDToggleColumns:
 		return "ERDToggleColumns"
+	case ERDToggleDataTypes:
+		return "ERDToggleDataTypes"
+	case ERDToggleNullability:
+		return "ERDToggleNullability"
 	case ERDExportMermaid:
 		return "ERDExportMermaid"
 	case ERDClose:
