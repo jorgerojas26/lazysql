@@ -389,14 +389,16 @@ func (canvas *ERDCanvas) drawSelfReference(screen tcell.Screen, clip erdClip, po
 	}
 }
 
-func cardinalityMarker(value string) rune {
+func cardinalityMarker(value erd.Multiplicity) rune {
 	switch value {
-	case "1":
+	case erd.MultiplicityExactlyOne:
 		return '1'
-	case "0..1":
-		return '?'
-	case "0..*", "1..*":
+	case erd.MultiplicityZeroOrOne:
+		return 'o'
+	case erd.MultiplicityZeroOrMany:
 		return '*'
+	case erd.MultiplicityOneOrMany:
+		return '+'
 	default:
 		return '?'
 	}
