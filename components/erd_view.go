@@ -26,6 +26,7 @@ type erdBrowser struct {
 	relations    *tview.TextView
 	focusTargets []tview.Primitive
 	focusIndex   int
+	onClose      func()
 }
 
 // showERD opens an in-app, scrollable view. An empty tableName means the full
@@ -43,10 +44,16 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 	page := tview.NewFlex().SetDirection(tview.FlexRow)
 	page.SetBorder(true).SetTitle("ERD · " + database)
 	page.AddItem(text, 0, 1, true)
-	page.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+	closeLoading := func() {
+		cancel()
+		mainPages.RemovePage(pageNameERDView)
+		if home.Tree != nil {
+			App.SetFocus(home.Tree)
+		}
+	}
+	text.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyRune && event.Rune() == 'q' {
-			cancel()
-			mainPages.RemovePage(pageNameERDView)
+			closeLoading()
 			return nil
 		}
 		return event
@@ -54,32 +61,54 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 	mainPages.AddPage(pageNameERDView, page, true, true)
 	App.SetFocus(text)
 	go func() {
-		defer cancel()
-		loader, ok := home.DBDriver.(erd.Loader)
 		var schema erd.Schema
 		var err error
-		if !ok {
-			err = fmt.Errorf("ERD metadata is not supported by this driver")
+		var graph erd.Graph
+		if tableName != "" {
+			schema, err = home.loadERDNeighborhood(ctx, database, erd.TableRef{Schema: tableSchema, Name: tableName})
+			if err == nil {
+				graph, err = erd.BuildGraph(schema, erd.TableRef{Schema: tableSchema, Name: tableName}, 1)
+			}
 		} else {
-			schema, err = loader.GetERDSchema(ctx, database)
-		}
-		title := ""
-		if err == nil {
-			title, schema, err = erdViewContent(schema, tableSchema, tableName)
+			loader, ok := home.DBDriver.(erd.Loader)
+			if !ok {
+				err = fmt.Errorf("ERD metadata is not supported by this driver")
+			} else {
+				schema, err = loader.GetERDSchema(ctx, database)
+			}
 		}
 		App.QueueUpdateDraw(func() {
 			if ctx.Err() != nil {
 				return
 			}
 			if err != nil {
+				cancel()
 				mainPages.RemovePage(pageNameERDView)
-				showERDMessage("Could not load ERD: " + err.Error())
+				showERDMessage("Could not load ERD: "+err.Error(), func() {
+					if home.Tree != nil {
+						App.SetFocus(home.Tree)
+					}
+				})
 				return
 			}
+			if tableName != "" {
+				graphView := newERDGraphView(home, database, schema, graph, ctx, cancel)
+				mainPages.AddPage(pageNameERDView, graphView.page, true, true)
+				App.SetFocus(graphView.canvas)
+				return
+			}
+			title := "ERD · " + schema.Database
 			browser := newERDBrowser(schema, tableSchema, tableName)
 			browser.SetTitle(title)
+			browser.onClose = func() {
+				cancel()
+				if home.Tree != nil {
+					App.SetFocus(home.Tree)
+				}
+			}
 			mainPages.AddPage(pageNameERDView, browser, true, true)
 			App.SetFocus(browser.list)
+			cancel()
 		})
 	}()
 }
@@ -189,7 +218,7 @@ func newERDBrowser(schema erd.Schema, selectedSchema, selectedName string) *erdB
 func (browser *erdBrowser) handleSharedInput(event *tcell.EventKey) *tcell.EventKey {
 	switch event.Key() {
 	case tcell.KeyEscape:
-		mainPages.RemovePage(pageNameERDView)
+		browser.close()
 		return nil
 	case tcell.KeyTab:
 		browser.focusIndex = (browser.focusIndex + 1) % len(browser.focusTargets)
@@ -198,11 +227,18 @@ func (browser *erdBrowser) handleSharedInput(event *tcell.EventKey) *tcell.Event
 		return nil
 	case tcell.KeyRune:
 		if event.Rune() == 'q' {
-			mainPages.RemovePage(pageNameERDView)
+			browser.close()
 			return nil
 		}
 	}
 	return event
+}
+
+func (browser *erdBrowser) close() {
+	mainPages.RemovePage(pageNameERDView)
+	if browser.onClose != nil {
+		browser.onClose()
+	}
 }
 
 func (browser *erdBrowser) updateFocusBorders() {
@@ -338,9 +374,14 @@ func findERDTable(tables []erd.Table, schema, name string) erd.Table {
 	return erd.Table{}
 }
 
-func showERDMessage(message string) {
+func showERDMessage(message string, onDone func()) {
 	modal := tview.NewModal().SetText(message).AddButtons([]string{"OK"})
-	modal.SetDoneFunc(func(_ int, _ string) { mainPages.RemovePage(pageNameERDView) })
+	modal.SetDoneFunc(func(_ int, _ string) {
+		mainPages.RemovePage(pageNameERDView)
+		if onDone != nil {
+			onDone()
+		}
+	})
 	mainPages.AddPage(pageNameERDView, modal, true, true)
 	App.SetFocus(modal)
 }
