@@ -1,11 +1,65 @@
 package components
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/jorgerojas26/lazysql/drivers"
 	"github.com/jorgerojas26/lazysql/internal/erd"
 )
+
+type erdNeighborhoodTestDriver struct {
+	drivers.Driver
+	schema erd.Schema
+	calls  []erd.TableRef
+}
+
+func (driver *erdNeighborhoodTestDriver) GetProvider() string { return drivers.DriverPostgres }
+
+func (driver *erdNeighborhoodTestDriver) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+	if err := ctx.Err(); err != nil {
+		return erd.Schema{}, err
+	}
+	driver.calls = append(driver.calls, table)
+	return erd.ConnectedSchema(driver.schema, table.Schema, table.Name)
+}
+
+func TestLoadERDGraphHonorsConfiguredInitialDepthIncrementally(t *testing.T) {
+	root := erd.Table{Schema: "public", Name: "root", Columns: []erd.Column{{Name: "id", Type: "integer"}}}
+	middle := erd.Table{Schema: "public", Name: "middle", Columns: []erd.Column{{Name: "id", Type: "integer"}, {Name: "root_id", Type: "integer"}}}
+	leaf := erd.Table{Schema: "public", Name: "leaf", Columns: []erd.Column{{Name: "middle_id", Type: "integer"}}}
+	driver := &erdNeighborhoodTestDriver{schema: erd.Schema{
+		Database: "shop",
+		Tables:   []erd.Table{root, middle, leaf},
+		ForeignKeys: []erd.ForeignKey{
+			{Name: "fk_middle_root", FromSchema: "public", FromTable: "middle", ToSchema: "public", ToTable: "root", Pairs: []erd.ColumnPair{{From: "root_id", To: "id"}}},
+			{Name: "fk_leaf_middle", FromSchema: "public", FromTable: "leaf", ToSchema: "public", ToTable: "middle", Pairs: []erd.ColumnPair{{From: "middle_id", To: "id"}}},
+		},
+	}}
+	home := &Home{DBDriver: driver}
+
+	_, shallow, err := home.loadERDGraph(context.Background(), "shop", erd.TableRef{Schema: "public", Name: "root"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shallow.Entities) != 2 || len(driver.calls) != 1 {
+		t.Fatalf("depth-one graph loaded %d entities with %d metadata calls", len(shallow.Entities), len(driver.calls))
+	}
+
+	deepDriver := &erdNeighborhoodTestDriver{schema: driver.schema}
+	deepHome := &Home{DBDriver: deepDriver}
+	_, deep, err := deepHome.loadERDGraph(context.Background(), "shop", erd.TableRef{Schema: "public", Name: "root"}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deep.Entities) != 3 || deep.Depth != 2 {
+		t.Fatalf("depth-two graph = depth %d with %d entities", deep.Depth, len(deep.Entities))
+	}
+	if len(deepDriver.calls) != 2 {
+		t.Fatalf("depth-two graph made %d neighborhood calls, want root and its direct neighbor", len(deepDriver.calls))
+	}
+}
 
 func TestERDViewContentSupportsDatabaseAndConnectedTableScopes(t *testing.T) {
 	schema := erd.Schema{Database: "sales", Tables: []erd.Table{
