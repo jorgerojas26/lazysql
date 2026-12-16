@@ -133,7 +133,63 @@ func TestERDDetailsDoNotRepeatDatabaseName(t *testing.T) {
 			t.Errorf("%s repeats the database name: %s", label, content)
 		}
 	}
-	if !strings.Contains(relations, "REFERENCES User") || !strings.Contains(relations, "userId  →  id") {
+	if !strings.Contains(relations, "OUTGOING · assignment → User") || !strings.Contains(relations, "FK columns: userId → id") {
 		t.Fatalf("relationship details missing concise table or column names: %s", relations)
+	}
+}
+
+func TestERDRelationsExplainDirectionAndCardinality(t *testing.T) {
+	parent := erd.Table{
+		Schema: "public", Name: "tb_movimiento_caja",
+		Columns: []erd.Column{{Name: "id", NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true,
+	}
+	child := erd.Table{
+		Schema: "public", Name: "tb_pago_cliente",
+		Columns: []erd.Column{
+			{Name: "caja_id", Nullable: true, NullabilityKnown: true},
+			{Name: "cliente_id", Nullable: false, NullabilityKnown: true},
+		}, KeysKnown: true,
+	}
+	fk := erd.ForeignKey{
+		Name: "fk_pago_caja", FromSchema: "public", FromTable: child.Name, ToSchema: "public", ToTable: parent.Name,
+		Pairs: []erd.ColumnPair{{From: "caja_id", To: "id"}},
+	}
+	schema := erd.Schema{Database: "shop", Tables: []erd.Table{parent, child}, ForeignKeys: []erd.ForeignKey{fk}}
+
+	outgoing := formatERDRelations(schema, child)
+	for _, want := range []string{
+		"OUTGOING · tb_pago_cliente → tb_movimiento_caja",
+		"Per tb_pago_cliente row → tb_movimiento_caja rows: 0..1 (zero or one; optional).",
+		"FK columns: caja_id → id",
+		"Constraint: fk_pago_caja",
+	} {
+		if !strings.Contains(outgoing, want) {
+			t.Errorf("outgoing relationship missing %q:\n%s", want, outgoing)
+		}
+	}
+
+	incoming := formatERDRelations(schema, parent)
+	for _, want := range []string{
+		"INCOMING · tb_pago_cliente → tb_movimiento_caja",
+		"Per tb_movimiento_caja row ← tb_pago_cliente rows: 0..* (zero or more).",
+	} {
+		if !strings.Contains(incoming, want) {
+			t.Errorf("incoming relationship missing %q:\n%s", want, incoming)
+		}
+	}
+}
+
+func TestERDColumnDetailsUseReadableNullAndUniqueLabels(t *testing.T) {
+	table := erd.Table{
+		Schema: "public", Name: "customer",
+		Columns:           []erd.Column{{Name: "id", Type: "int"}, {Name: "email", Type: "varchar", Nullable: true}},
+		PrimaryKey:        []string{"id"},
+		UniqueConstraints: []erd.UniqueConstraint{{Name: "uq_customer_email", Columns: []string{"email"}}},
+	}
+	content := formatERDEntity(erd.Schema{}, table)
+	for _, want := range []string{"NULL ALLOWED", "PK", "UQ", "id", "email", "No", "Yes"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("column view missing %q:\n%s", want, content)
+		}
 	}
 }
