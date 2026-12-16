@@ -65,10 +65,7 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 		var err error
 		var graph erd.Graph
 		if tableName != "" {
-			schema, err = home.loadERDNeighborhood(ctx, database, erd.TableRef{Schema: tableSchema, Name: tableName})
-			if err == nil {
-				graph, err = erd.BuildGraph(schema, erd.TableRef{Schema: tableSchema, Name: tableName}, 1)
-			}
+			schema, graph, err = home.loadERDGraph(ctx, database, erd.TableRef{Schema: tableSchema, Name: tableName}, app.App.ERDSettings().InitialDepth)
 		} else {
 			loader, ok := home.DBDriver.(erd.Loader)
 			if !ok {
@@ -111,6 +108,47 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 			cancel()
 		})
 	}()
+}
+
+func (home *Home) loadERDGraph(ctx context.Context, database string, root erd.TableRef, depth int) (erd.Schema, erd.Graph, error) {
+	schema, err := home.loadERDNeighborhood(ctx, database, root)
+	if err != nil {
+		return erd.Schema{}, erd.Graph{}, err
+	}
+	graphDepth := min(depth, 1)
+	graph, err := erd.BuildGraph(schema, root, graphDepth)
+	if err != nil || depth <= 1 {
+		return schema, graph, err
+	}
+	for currentDepth := 1; currentDepth < depth; currentDepth++ {
+		frontier := make([]erd.TableRef, 0)
+		for _, entity := range graph.Entities {
+			if entity.Depth == currentDepth {
+				frontier = append(frontier, erd.TableRef{Schema: entity.Table.Schema, Name: entity.Table.Name})
+			}
+		}
+		if len(frontier) == 0 {
+			break
+		}
+		for _, ref := range frontier {
+			if err := ctx.Err(); err != nil {
+				return erd.Schema{}, erd.Graph{}, err
+			}
+			neighborhood, err := home.loadERDNeighborhood(ctx, database, ref)
+			if err != nil {
+				return erd.Schema{}, erd.Graph{}, err
+			}
+			schema, err = erd.MergeSchemas(schema, neighborhood)
+			if err != nil {
+				return erd.Schema{}, erd.Graph{}, err
+			}
+		}
+		graph, err = erd.BuildGraph(schema, root, currentDepth+1)
+		if err != nil {
+			return erd.Schema{}, erd.Graph{}, err
+		}
+	}
+	return schema, graph, nil
 }
 
 func erdViewContent(schema erd.Schema, tableSchema, tableName string) (string, erd.Schema, error) {
