@@ -36,6 +36,16 @@ func TestSQLiteERDCompositeAndSelfReference(t *testing.T) {
 	if len(schema.Tables) != 4 || len(schema.ForeignKeys) != 4 {
 		t.Fatalf("unexpected catalog: %+v", schema)
 	}
+	for _, table := range schema.Tables {
+		if !table.KeysKnown {
+			t.Errorf("SQLite key metadata was not marked complete for %s", table.Name)
+		}
+		for _, column := range table.Columns {
+			if !column.NullabilityKnown {
+				t.Errorf("SQLite nullability was not marked known for %s.%s", table.Name, column.Name)
+			}
+		}
+	}
 	var composite erd.ForeignKey
 	for _, fk := range schema.ForeignKeys {
 		if fk.FromTable == "child" && len(fk.Pairs) > 1 && fk.Pairs[1].From == "parent_id" {
@@ -86,6 +96,9 @@ func TestSQLiteERDNeighborhoodLoadsOnlyRelatedTablesAndUniqueKeys(t *testing.T) 
 	for _, table := range schema.Tables {
 		if table.Name == "unrelated" {
 			t.Fatal("unrelated table was loaded into the ERD neighborhood")
+		}
+		if !table.KeysKnown {
+			t.Errorf("key metadata not marked complete for %s", table.Name)
 		}
 		if table.Name == "parent" {
 			found := false
@@ -169,8 +182,37 @@ func TestClickHouseERDColumnsReadNullabilityFromType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(columns) != 2 || columns[0].Nullable || !columns[1].Nullable {
+	if len(columns) != 2 || columns[0].Nullable || !columns[1].Nullable || !columns[0].NullabilityKnown || !columns[1].NullabilityKnown {
 		t.Fatalf("ClickHouse nullability was not parsed from column types: %+v", columns)
+	}
+}
+
+func TestERDColumnNullabilityKnowledgeAcrossRelationalDrivers(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		rows     [][]string
+	}{
+		{DriverPostgres, [][]string{{"column_name", "data_type", "is_nullable"}, {"required", "integer", "NO"}, {"optional", "integer", "YES"}}},
+		{DriverMySQL, [][]string{{"COLUMN_NAME", "DATA_TYPE", "IS_NULLABLE"}, {"required", "int", "NO"}, {"optional", "int", "YES"}}},
+		{DriverSqlite, [][]string{{"cid", "name", "type", "notnull", "dflt_value", "pk"}, {"0", "required", "integer", "1", "", "0"}, {"1", "optional", "integer", "0", "", "0"}}},
+		{DriverMSSQL, [][]string{{"column_name", "data_type", "is_nullable"}, {"required", "int", "false"}, {"optional", "int", "true"}}},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			columns, err := erdColumns(tc.provider, tc.rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(columns) != 2 || !columns[0].NullabilityKnown || columns[0].Nullable || !columns[1].NullabilityKnown || !columns[1].Nullable {
+				t.Fatalf("unexpected nullability metadata: %+v", columns)
+			}
+		})
+	}
+	columns, err := erdColumns(DriverPostgres, [][]string{{"column_name", "data_type", "is_nullable"}, {"uncertain", "integer", ""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if columns[0].NullabilityKnown {
+		t.Fatalf("empty nullability metadata should remain unknown: %+v", columns[0])
 	}
 }
 
