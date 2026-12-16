@@ -21,6 +21,8 @@ type Table struct {
 	Columns           []Column
 	PrimaryKey        []string
 	UniqueConstraints []UniqueConstraint
+	// KeysKnown distinguishes an empty key list from metadata that was not read.
+	KeysKnown bool
 }
 
 // UniqueConstraint contains the ordered columns of a declared unique key.
@@ -31,9 +33,10 @@ type UniqueConstraint struct {
 }
 
 type Column struct {
-	Name     string
-	Type     string
-	Nullable bool
+	Name             string
+	Type             string
+	Nullable         bool
+	NullabilityKnown bool
 }
 
 type ForeignKey struct {
