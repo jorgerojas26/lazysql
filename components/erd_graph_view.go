@@ -29,27 +29,47 @@ type erdGraphView struct {
 
 func newERDGraphView(home *Home, database string, schema erd.Schema, graph erd.Graph, ctx context.Context, cancel context.CancelFunc) *erdGraphView {
 	view := &erdGraphView{home: home, database: database, schema: schema, graph: graph, ctx: ctx, cancel: cancel}
-	view.canvas = NewERDCanvas(graph, ERDCanvasCallbacks{
-		OnExpand: view.expand,
-		OnExport: view.openExportDialog,
-		OnClose:  view.close,
+	view.canvas = NewERDCanvas(graph, app.App.ERDSettings(), ERDCanvasCallbacks{
+		OnExpand:                view.expand,
+		OnExport:                view.openExportDialog,
+		OnClose:                 view.close,
+		OnDisplayOptionsChanged: view.displayOptionsChanged,
 	})
 	view.footer = tview.NewTextView().SetTextColor(app.Styles.SecondaryTextColor)
 	view.updateFooter("Ready")
 	view.page = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(view.canvas, 0, 1, true).
-		AddItem(view.footer, 2, 0, false)
+		AddItem(view.footer, 3, 0, false)
 	view.page.SetBorder(true).SetTitle("ERD · " + database + " · " + displayERDTableName(database, graph.Root.Schema, graph.Root.Name))
 	return view
 }
 
 func (view *erdGraphView) updateFooter(status string) {
-	controls := fmt.Sprintf("%s/%s entity · %s expand · %s/%s/%s/%s pan · %s columns · %s Mermaid · %s close",
+	typesState, nullabilityState := "off", "off"
+	if view.canvas.showDataTypes {
+		typesState = "on"
+	}
+	if view.canvas.showNullability {
+		nullabilityState = "on"
+	}
+	navigation := fmt.Sprintf("%s/%s entity · %s expand · %s/%s/%s/%s pan · %s columns",
 		erdKeyForCommand(commands.ERDSelectPrevious), erdKeyForCommand(commands.ERDSelectNext),
 		erdKeyForCommand(commands.ERDExpand), erdKeyForCommand(commands.ERDPanUp), erdKeyForCommand(commands.ERDPanDown),
 		erdKeyForCommand(commands.ERDPanLeft), erdKeyForCommand(commands.ERDPanRight),
-		erdKeyForCommand(commands.ERDToggleColumns), erdKeyForCommand(commands.ERDExportMermaid), erdKeyForCommand(commands.ERDClose))
-	view.footer.SetText(status + " · " + controls + "\nRelationship ends: 1 required · ? optional · * many · × multiple declared FKs")
+		erdKeyForCommand(commands.ERDToggleColumns))
+	details := fmt.Sprintf("%s types:%s · %s null:%s · %s Mermaid · %s close · ends 1/?/* ×multi",
+		erdKeyForCommand(commands.ERDToggleDataTypes), typesState,
+		erdKeyForCommand(commands.ERDToggleNullability), nullabilityState,
+		erdKeyForCommand(commands.ERDExportMermaid), erdKeyForCommand(commands.ERDClose))
+	view.footer.SetText(status + "\n" + navigation + "\n" + details)
+}
+
+func (view *erdGraphView) displayOptionsChanged(showDataTypes, showNullability bool) {
+	if err := app.App.SaveERDDisplayOptions(showDataTypes, showNullability); err != nil {
+		view.updateFooter("Display updated, but could not save preferences: " + err.Error())
+		return
+	}
+	view.updateFooter("Display preferences saved")
 }
 
 func erdKeyForCommand(command commands.Command) string {
