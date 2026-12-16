@@ -11,13 +11,15 @@ import (
 func sampleMermaidGraph() Graph {
 	parent := Table{
 		Schema: "sales data", Name: `Order"Header`,
-		Columns:    []Column{{Name: "tenant id", Type: "varchar(32)", Nullable: false}, {Name: "order id", Type: "bigint", Nullable: false}, {Name: "display name", Type: "text", Nullable: true}},
+		Columns:    []Column{{Name: "tenant id", Type: "varchar(32)", Nullable: false, NullabilityKnown: true}, {Name: "order id", Type: "bigint", Nullable: false, NullabilityKnown: true}, {Name: "display name", Type: "text", Nullable: true, NullabilityKnown: true}},
 		PrimaryKey: []string{"tenant id", "order id"},
+		KeysKnown:  true,
 	}
 	child := Table{
 		Schema: "sales data", Name: "line-items",
-		Columns:           []Column{{Name: "tenant_id", Type: "varchar(32)"}, {Name: "order_ref", Type: "bigint"}, {Name: "sku", Type: "varchar(64)"}},
+		Columns:           []Column{{Name: "tenant_id", Type: "varchar(32)", NullabilityKnown: true}, {Name: "order_ref", Type: "bigint", NullabilityKnown: true}, {Name: "sku", Type: "varchar(64)", NullabilityKnown: true}},
 		UniqueConstraints: []UniqueConstraint{{Name: "uq_line_order_sku", Columns: []string{"tenant_id", "order_ref", "sku"}}},
+		KeysKnown:         true,
 	}
 	return Graph{
 		Database: "sales",
@@ -50,6 +52,7 @@ func TestRenderMermaidDeterministicSafeAliasesAndCompositeForeignKeys(t *testing
 		`varchar(32) "tenant id" PK`,
 		`varchar(32) "tenant_id" FK, UK`,
 		` : "fk_line_order (tenant_id -> tenant id, order_ref -> order id)"`,
+		`o{--||`,
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("Mermaid output missing %q:\n%s", want, first)
@@ -57,6 +60,26 @@ func TestRenderMermaidDeterministicSafeAliasesAndCompositeForeignKeys(t *testing
 	}
 	if strings.Contains(first, "password") || strings.Contains(first, "SELECT") {
 		t.Fatalf("export included non-schema information: %s", first)
+	}
+}
+
+func TestRenderMermaidDoesNotInventUnknownCardinality(t *testing.T) {
+	parent := Table{Schema: "public", Name: "parent", Columns: []Column{{Name: "id", NullabilityKnown: true}}, KeysKnown: true}
+	child := Table{Schema: "public", Name: "child", Columns: []Column{{Name: "parent_id"}}, KeysKnown: false}
+	graph := Graph{
+		Root:          TableRef{Schema: "public", Name: "parent"},
+		Entities:      []GraphEntity{{Table: parent}, {Table: child, Depth: 1, Side: 1}},
+		Relationships: []ForeignKey{{Name: "fk_unknown", FromSchema: "public", FromTable: "child", ToSchema: "public", ToTable: "parent", Pairs: []ColumnPair{{From: "parent_id", To: "id"}}}},
+	}
+	output, err := RenderMermaid(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "%% Relationship \"fk_unknown (parent_id -> id)\" omitted: cardinality metadata is unknown") {
+		t.Fatalf("unknown relationship cardinality was not disclosed: %s", output)
+	}
+	if strings.Contains(output, "--") {
+		t.Fatalf("unknown cardinality was emitted as an invented Mermaid relation: %s", output)
 	}
 }
 
