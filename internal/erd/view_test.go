@@ -7,9 +7,9 @@ import (
 
 func sampleSchema() Schema {
 	return Schema{Database: "sales", Tables: []Table{
-		{Schema: "public", Name: "customers", Columns: []Column{{Name: "id", Type: "integer"}, {Name: "tenant_id", Type: "integer"}, {Name: "name", Type: "text", Nullable: true}}, PrimaryKey: []string{"tenant_id", "id"}},
-		{Schema: "public", Name: "orders", Columns: []Column{{Name: "id", Type: "integer"}, {Name: "tenant_id", Type: "integer"}, {Name: "customer_id", Type: "integer", Nullable: true}}, PrimaryKey: []string{"id"}},
-		{Schema: "audit", Name: "orders", Columns: []Column{{Name: "id", Type: "integer"}}, PrimaryKey: []string{"id"}},
+		{Schema: "public", Name: "customers", Columns: []Column{{Name: "id", Type: "integer", NullabilityKnown: true}, {Name: "tenant_id", Type: "integer", NullabilityKnown: true}, {Name: "name", Type: "text", Nullable: true, NullabilityKnown: true}}, PrimaryKey: []string{"tenant_id", "id"}, KeysKnown: true},
+		{Schema: "public", Name: "orders", Columns: []Column{{Name: "id", Type: "integer", NullabilityKnown: true}, {Name: "tenant_id", Type: "integer", NullabilityKnown: true}, {Name: "customer_id", Type: "integer", Nullable: true, NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true},
+		{Schema: "audit", Name: "orders", Columns: []Column{{Name: "id", Type: "integer", NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true},
 	}, ForeignKeys: []ForeignKey{{Name: "fk_orders_customer", FromSchema: "public", FromTable: "orders", ToSchema: "public", ToTable: "customers", Pairs: []ColumnPair{{From: "tenant_id", To: "tenant_id"}, {From: "customer_id", To: "id"}}}}}
 }
 
