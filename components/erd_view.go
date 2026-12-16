@@ -343,22 +343,16 @@ func formatERDEntity(schema erd.Schema, table erd.Table) string {
 func formatERDRelations(schema erd.Schema, table erd.Table) string {
 	var out strings.Builder
 	write := func(title string, fk erd.ForeignKey, fromCurrent bool) {
-		from := table
 		relatedSchema, relatedName := fk.FromSchema, fk.FromTable
-		if !fromCurrent {
-			from = findERDTable(schema.Tables, fk.FromSchema, fk.FromTable)
-		} else {
+		if fromCurrent {
 			relatedSchema, relatedName = fk.ToSchema, fk.ToTable
 		}
-		cardinality := "required · 1 target per row"
-		for _, pair := range fk.Pairs {
-			for _, col := range from.Columns {
-				if col.Name == pair.From && col.Nullable {
-					cardinality = "optional · 0..1 target per row"
-				}
-			}
+		cardinalities, _ := erd.Cardinality(schema, fk)
+		multiplicity := cardinalities.SourceToTarget
+		if !fromCurrent {
+			multiplicity = cardinalities.TargetToSource
 		}
-		fmt.Fprintf(&out, "%s %s  (%s)\n", title, displayERDTableName(schema.Database, relatedSchema, relatedName), cardinality)
+		fmt.Fprintf(&out, "%s %s  (%s related rows)\n", title, displayERDTableName(schema.Database, relatedSchema, relatedName), multiplicity)
 		for _, pair := range fk.Pairs {
 			fmt.Fprintf(&out, "  %s  →  %s\n", displayERDIdentifier(pair.From), displayERDIdentifier(pair.To))
 		}
