@@ -325,6 +325,8 @@ func erdColumns(provider string, rows [][]string) ([]erd.Column, error) {
 			} else {
 				col.Nullable = v == "YES" || v == "TRUE" || v == "1"
 			}
+		} else if provider == DriverClickHouse {
+			col.Nullable = strings.HasPrefix(strings.TrimSpace(strings.ToLower(col.Type)), "nullable(")
 		}
 		result = append(result, col)
 	}
