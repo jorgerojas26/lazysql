@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+
 	"github.com/jorgerojas26/lazysql/internal/erd"
 	"github.com/jorgerojas26/lazysql/models"
 )
