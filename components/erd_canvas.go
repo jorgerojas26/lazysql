@@ -55,13 +55,39 @@ func (canvas *ERDCanvas) SetGraph(graph erd.Graph) {
 		canvas.selected = graph.Root
 	}
 	canvas.layout = erd.LayoutGraph(graph, erd.LayoutOptions{ShowColumns: canvas.showCols, MaxEntityWidth: 48})
+	canvas.reserveSelfReferenceSpace()
 	canvas.groupedFKs = groupGraphForeignKeys(graph.Relationships)
 	if canvas.viewportReady {
 		canvas.keepSelectedVisible()
 	}
 }
 
+// Self-reference connectors are routed just outside the entity box. Include
+// that space in the scrollable canvas so the loop remains visible at edges.
+func (canvas *ERDCanvas) reserveSelfReferenceSpace() {
+	for _, fk := range canvas.graph.Relationships {
+		if fk.FromSchema != fk.ToSchema || fk.FromTable != fk.ToTable {
+			continue
+		}
+		for _, position := range canvas.layout.Entities {
+			if position.Table.Schema != fk.FromSchema || position.Table.Name != fk.FromTable {
+				continue
+			}
+			canvas.layout.Width = max(canvas.layout.Width, position.X+position.Width+4)
+			canvas.layout.Height = max(canvas.layout.Height, position.Y+position.Height+2)
+			break
+		}
+	}
+}
+
 func (canvas *ERDCanvas) CurrentEntity() erd.TableRef { return canvas.selected }
+
+func (canvas *ERDCanvas) SelectEntity(ref erd.TableRef) {
+	if canvas.hasEntity(ref) {
+		canvas.selected = ref
+		canvas.keepSelectedVisible()
+	}
+}
 
 func (canvas *ERDCanvas) ToggleColumns() {
 	canvas.showCols = !canvas.showCols
@@ -160,8 +186,10 @@ func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position 
 
 func (canvas *ERDCanvas) drawRelationships(screen tcell.Screen, clip erdClip) {
 	positions := make(map[string]erd.EntityPosition, len(canvas.layout.Entities))
+	schema := erd.Schema{Database: canvas.graph.Database, ForeignKeys: append([]erd.ForeignKey(nil), canvas.graph.Relationships...)}
 	for _, position := range canvas.layout.Entities {
 		positions[erdTableKey(position.Table.Schema, position.Table.Name)] = position
+		schema.Tables = append(schema.Tables, position.Table)
 	}
 	keys := make([]string, 0, len(canvas.groupedFKs))
 	for key := range canvas.groupedFKs {
@@ -180,19 +208,25 @@ func (canvas *ERDCanvas) drawRelationships(screen tcell.Screen, clip erdClip) {
 		if !fromOK || !toOK {
 			continue
 		}
+		var cardinality *erd.RelationshipCardinality
+		if len(foreignKeys) == 1 {
+			if value, err := erd.Cardinality(schema, fk); err == nil {
+				cardinality = &value
+			}
+		}
 		if from.Table.Schema == to.Table.Schema && from.Table.Name == to.Table.Name {
-			canvas.drawSelfReference(screen, clip, from, style)
+			canvas.drawSelfReference(screen, clip, from, cardinality, len(foreignKeys), style)
 			continue
 		}
 		if from.X == to.X {
-			canvas.drawSameLayerConnection(screen, clip, from, to, style)
+			canvas.drawSameLayerConnection(screen, clip, from, to, cardinality, len(foreignKeys), style)
 			continue
 		}
-		canvas.drawConnection(screen, clip, from, to, style)
+		canvas.drawConnection(screen, clip, from, to, cardinality, len(foreignKeys), style)
 	}
 }
 
-func (canvas *ERDCanvas) drawConnection(screen tcell.Screen, clip erdClip, from, to erd.EntityPosition, style tcell.Style) {
+func (canvas *ERDCanvas) drawConnection(screen tcell.Screen, clip erdClip, from, to erd.EntityPosition, cardinality *erd.RelationshipCardinality, count int, style tcell.Style) {
 	left, right := from, to
 	forward := true
 	if left.X > right.X {
@@ -232,17 +266,32 @@ func (canvas *ERDCanvas) drawConnection(screen tcell.Screen, clip erdClip, from,
 		glyph := '─'
 		canvas.setCell(screen, clip, clip.X+x-canvas.panX, clip.Y+endY-canvas.panY, glyph, style)
 	}
-	targetX, targetY, targetGlyph := endX, endY, '▶'
-	if !forward {
-		targetX, targetY, targetGlyph = startX, startY, '◀'
+	leftMarker, rightMarker := rune(0), rune(0)
+	if count > 1 {
+		leftMarker, rightMarker = '×', '×'
+	} else if cardinality != nil {
+		// At the source endpoint, show how many source rows can point to one
+		// target. The target endpoint shows how many targets each source can point to.
+		leftValue, rightValue := cardinality.TargetToSource, cardinality.SourceToTarget
+		if !forward {
+			leftValue, rightValue = rightValue, leftValue
+		}
+		leftMarker, rightMarker = cardinalityMarker(leftValue), cardinalityMarker(rightValue)
 	}
-	canvas.setCell(screen, clip, clip.X+targetX-canvas.panX, clip.Y+targetY-canvas.panY, targetGlyph, style)
-	if len(canvas.groupedFKs[erdTableKey(from.Table.Schema, from.Table.Name)+"\x00"+erdTableKey(to.Table.Schema, to.Table.Name)]) > 1 {
-		canvas.setCell(screen, clip, clip.X+channelX-canvas.panX, clip.Y+(startY+endY)/2-canvas.panY, '×', style)
+	if leftMarker != 0 {
+		canvas.setCell(screen, clip, clip.X+startX-canvas.panX, clip.Y+startY-canvas.panY, leftMarker, style)
+	}
+	if rightMarker != 0 {
+		canvas.setCell(screen, clip, clip.X+endX-canvas.panX, clip.Y+endY-canvas.panY, rightMarker, style)
+	}
+	if forward {
+		canvas.setCell(screen, clip, clip.X+endX-1-canvas.panX, clip.Y+endY-canvas.panY, '▶', style)
+	} else {
+		canvas.setCell(screen, clip, clip.X+startX+1-canvas.panX, clip.Y+startY-canvas.panY, '◀', style)
 	}
 }
 
-func (canvas *ERDCanvas) drawSameLayerConnection(screen tcell.Screen, clip erdClip, from, to erd.EntityPosition, style tcell.Style) {
+func (canvas *ERDCanvas) drawSameLayerConnection(screen tcell.Screen, clip erdClip, from, to erd.EntityPosition, cardinality *erd.RelationshipCardinality, count int, style tcell.Style) {
 	startX := from.X + from.Width
 	targetX := to.X + to.Width
 	laneX := max(startX, targetX) + 3
@@ -262,17 +311,49 @@ func (canvas *ERDCanvas) drawSameLayerConnection(screen tcell.Screen, clip erdCl
 	for x := targetX; x < laneX; x++ {
 		canvas.setCell(screen, clip, clip.X+x-canvas.panX, clip.Y+endY-canvas.panY, '─', style)
 	}
-	canvas.setCell(screen, clip, clip.X+targetX-canvas.panX, clip.Y+endY-canvas.panY, '◀', style)
+	leftMarker, rightMarker := rune(0), rune(0)
+	if count > 1 {
+		leftMarker, rightMarker = '×', '×'
+	} else if cardinality != nil {
+		leftMarker = cardinalityMarker(cardinality.TargetToSource)
+		rightMarker = cardinalityMarker(cardinality.SourceToTarget)
+	}
+	if leftMarker != 0 {
+		canvas.setCell(screen, clip, clip.X+startX-canvas.panX, clip.Y+startY-canvas.panY, leftMarker, style)
+	}
+	if rightMarker != 0 {
+		canvas.setCell(screen, clip, clip.X+targetX-canvas.panX, clip.Y+endY-canvas.panY, rightMarker, style)
+	}
+	canvas.setCell(screen, clip, clip.X+laneX-1-canvas.panX, clip.Y+endY-canvas.panY, '◀', style)
 }
 
-func (canvas *ERDCanvas) drawSelfReference(screen tcell.Screen, clip erdClip, position erd.EntityPosition, style tcell.Style) {
+func (canvas *ERDCanvas) drawSelfReference(screen tcell.Screen, clip erdClip, position erd.EntityPosition, cardinality *erd.RelationshipCardinality, count int, style tcell.Style) {
 	x, y := position.X+position.Width, position.Y+1
 	for dx := 0; dx < 4; dx++ {
 		canvas.setCell(screen, clip, clip.X+x+dx-canvas.panX, clip.Y+y-canvas.panY, '─', style)
 	}
 	canvas.setCell(screen, clip, clip.X+x+3-canvas.panX, clip.Y+y+1-canvas.panY, '│', style)
-	canvas.setCell(screen, clip, clip.X+x+2-canvas.panX, clip.Y+y+2-canvas.panY, '└', style)
-	canvas.setCell(screen, clip, clip.X+x+1-canvas.panX, clip.Y+y+2-canvas.panY, '◀', style)
+	canvas.setCell(screen, clip, clip.X+x+3-canvas.panX, clip.Y+y+2-canvas.panY, '┘', style)
+	canvas.setCell(screen, clip, clip.X+x+2-canvas.panX, clip.Y+y+2-canvas.panY, '◀', style)
+	if count > 1 {
+		canvas.setCell(screen, clip, clip.X+x+1-canvas.panX, clip.Y+y+1-canvas.panY, '×', style)
+	} else if cardinality != nil {
+		canvas.setCell(screen, clip, clip.X+x-canvas.panX, clip.Y+y-canvas.panY, cardinalityMarker(cardinality.TargetToSource), style)
+		canvas.setCell(screen, clip, clip.X+x+1-canvas.panX, clip.Y+y-canvas.panY, cardinalityMarker(cardinality.SourceToTarget), style)
+	}
+}
+
+func cardinalityMarker(value string) rune {
+	switch value {
+	case "1":
+		return '1'
+	case "0..1":
+		return '?'
+	case "0..*", "1..*":
+		return '*'
+	default:
+		return '?'
+	}
 }
 
 func (canvas *ERDCanvas) drawString(screen tcell.Screen, clip erdClip, x, y, maxWidth int, value string, style tcell.Style) {
