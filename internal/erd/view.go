@@ -99,16 +99,8 @@ func Render(schema Schema) (string, error) {
 		return out.String(), nil
 	}
 	for _, fk := range keys {
-		parentCardinality := "1"
-		from := findTable(schema.Tables, fk.FromSchema, fk.FromTable)
-		for _, pair := range fk.Pairs {
-			for _, column := range from.Columns {
-				if column.Name == pair.From && column.Nullable {
-					parentCardinality = "0..1"
-				}
-			}
-		}
-		fmt.Fprintf(&out, "%s %s ──< 0..* %s  (%s)\n", qualifiedQuoted(fk.ToSchema, fk.ToTable), parentCardinality, qualifiedQuoted(fk.FromSchema, fk.FromTable), quoted(fk.Name))
+		cardinality, _ := Cardinality(schema, fk)
+		fmt.Fprintf(&out, "%s %s ──< %s %s  (%s)\n", qualifiedQuoted(fk.ToSchema, fk.ToTable), cardinality.SourceToTarget, cardinality.TargetToSource, qualifiedQuoted(fk.FromSchema, fk.FromTable), quoted(fk.Name))
 		for _, pair := range fk.Pairs {
 			fmt.Fprintf(&out, "    %s.%s  →  %s.%s\n", qualifiedQuoted(fk.FromSchema, fk.FromTable), quoted(pair.From), qualifiedQuoted(fk.ToSchema, fk.ToTable), quoted(pair.To))
 		}
