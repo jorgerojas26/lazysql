@@ -57,7 +57,7 @@ func (view *erdGraphView) updateFooter(status string) {
 		erdKeyForCommand(commands.ERDExpand), erdKeyForCommand(commands.ERDPanUp), erdKeyForCommand(commands.ERDPanDown),
 		erdKeyForCommand(commands.ERDPanLeft), erdKeyForCommand(commands.ERDPanRight),
 		erdKeyForCommand(commands.ERDToggleColumns))
-	details := fmt.Sprintf("%s types:%s · %s null:%s · %s Mermaid · %s close · ends 1/?/* ×multi",
+	details := fmt.Sprintf("%s types:%s · %s null:%s · %s export · %s close · 1 exact/o optional/* many/? unknown",
 		erdKeyForCommand(commands.ERDToggleDataTypes), typesState,
 		erdKeyForCommand(commands.ERDToggleNullability), nullabilityState,
 		erdKeyForCommand(commands.ERDExportMermaid), erdKeyForCommand(commands.ERDClose))
