@@ -2,6 +2,7 @@ package erd
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/mattn/go-runewidth"
@@ -50,6 +51,63 @@ func TestLayoutGraphIsDeterministicAndDoesNotOverlap(t *testing.T) {
 	}
 	if again := LayoutGraph(graph, options); !reflect.DeepEqual(layout, again) {
 		t.Fatal("identical graph inputs produced different layouts")
+	}
+}
+
+func TestLayoutCompactColumnsOmitTypesAndNullability(t *testing.T) {
+	table := Table{Schema: "public", Name: "users", Columns: []Column{{Name: "id", Type: "integer", Nullable: false}}, PrimaryKey: []string{"id"}}
+	compact := LayoutOptions{ShowColumns: true, ShowKeyMarkers: true}
+	line := columnDisplay(table.Columns[0], table, compact)
+	if strings.Contains(line, "integer") || strings.Contains(line, "NOT NULL") {
+		t.Fatalf("compact column line includes verbose metadata: %q", line)
+	}
+	if !strings.Contains(line, "PK") || !strings.Contains(line, "id") {
+		t.Fatalf("compact column line lost its key marker or name: %q", line)
+	}
+	withTypes := compact
+	withTypes.ShowDataTypes = true
+	if line := columnDisplay(table.Columns[0], table, withTypes); !strings.Contains(line, "integer") {
+		t.Fatalf("type-enabled column line = %q", line)
+	}
+	withNullability := compact
+	withNullability.ShowNullability = true
+	if line := columnDisplay(table.Columns[0], table, withNullability); !strings.Contains(line, "NOT NULL") {
+		t.Fatalf("nullability-enabled column line = %q", line)
+	}
+	compactLayout := LayoutGraph(Graph{Root: TableRef{Schema: table.Schema, Name: table.Name}, Entities: []GraphEntity{{Table: table}}}, compact)
+	verboseLayout := LayoutGraph(Graph{Root: TableRef{Schema: table.Schema, Name: table.Name}, Entities: []GraphEntity{{Table: table}}}, LayoutOptions{ShowColumns: true, ShowDataTypes: true, ShowNullability: true, ShowKeyMarkers: true})
+	if compactLayout.Entities[0].Width >= verboseLayout.Entities[0].Width {
+		t.Fatalf("compact width %d is not smaller than verbose width %d", compactLayout.Entities[0].Width, verboseLayout.Entities[0].Width)
+	}
+}
+
+func TestLayoutOrdersRelatedLayersToReduceCrossings(t *testing.T) {
+	root := Table{Schema: "public", Name: "root"}
+	parents := []Table{{Schema: "public", Name: "a_parent"}, {Schema: "public", Name: "z_parent"}}
+	children := []Table{{Schema: "public", Name: "a_child"}, {Schema: "public", Name: "z_child"}}
+	graph := Graph{
+		Root: TableRef{Schema: root.Schema, Name: root.Name},
+		Entities: []GraphEntity{
+			{Table: root},
+			{Table: parents[0], Depth: 1, Side: 1},
+			{Table: parents[1], Depth: 1, Side: 1},
+			{Table: children[0], Depth: 2, Side: 1},
+			{Table: children[1], Depth: 2, Side: 1},
+		},
+		Relationships: []ForeignKey{
+			{Name: "root_a", FromSchema: "public", FromTable: parents[0].Name, ToSchema: "public", ToTable: root.Name, Pairs: []ColumnPair{{From: "root_id", To: "id"}}},
+			{Name: "root_z", FromSchema: "public", FromTable: parents[1].Name, ToSchema: "public", ToTable: root.Name, Pairs: []ColumnPair{{From: "root_id", To: "id"}}},
+			{Name: "a_to_z", FromSchema: "public", FromTable: children[1].Name, ToSchema: "public", ToTable: parents[0].Name, Pairs: []ColumnPair{{From: "parent_id", To: "id"}}},
+			{Name: "z_to_a", FromSchema: "public", FromTable: children[0].Name, ToSchema: "public", ToTable: parents[1].Name, Pairs: []ColumnPair{{From: "parent_id", To: "id"}}},
+		},
+	}
+	layout := LayoutGraph(graph, LayoutOptions{ShowColumns: true})
+	positions := map[string]EntityPosition{}
+	for _, position := range layout.Entities {
+		positions[position.Table.Name] = position
+	}
+	if positions["z_child"].Y >= positions["a_child"].Y {
+		t.Fatalf("depth-two entities were not ordered by their parents: z_child=%+v a_child=%+v", positions["z_child"], positions["a_child"])
 	}
 }
 
