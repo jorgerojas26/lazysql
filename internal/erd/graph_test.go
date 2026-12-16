@@ -76,8 +76,8 @@ func TestBuildGraphExpandsByDepthAndDistinguishesSchemas(t *testing.T) {
 func TestCardinalityUsesUniqueConstraintAndNullability(t *testing.T) {
 	schema := Schema{
 		Tables: []Table{
-			{Schema: "public", Name: "parent", Columns: []Column{{Name: "id"}}, PrimaryKey: []string{"id"}},
-			{Schema: "public", Name: "child", Columns: []Column{{Name: "parent_id", Nullable: true}}, UniqueConstraints: []UniqueConstraint{{Name: "uq_child_parent", Columns: []string{"parent_id"}}}},
+			{Schema: "public", Name: "parent", Columns: []Column{{Name: "id", NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true},
+			{Schema: "public", Name: "child", Columns: []Column{{Name: "parent_id", Nullable: true, NullabilityKnown: true}}, UniqueConstraints: []UniqueConstraint{{Name: "uq_child_parent", Columns: []string{"parent_id"}}}, KeysKnown: true},
 		},
 		ForeignKeys: []ForeignKey{{Name: "fk_child_parent", FromSchema: "public", FromTable: "child", ToSchema: "public", ToTable: "parent", Pairs: []ColumnPair{{From: "parent_id", To: "id"}}}},
 	}
@@ -85,7 +85,7 @@ func TestCardinalityUsesUniqueConstraintAndNullability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cardinality.SourceToTarget != "0..1" || cardinality.TargetToSource != "0..1" {
+	if cardinality.SourceToTarget != MultiplicityZeroOrOne || cardinality.TargetToSource != MultiplicityZeroOrOne {
 		t.Fatalf("unexpected one-to-one cardinality: %+v", cardinality)
 	}
 
@@ -94,8 +94,77 @@ func TestCardinalityUsesUniqueConstraintAndNullability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cardinality.TargetToSource != "0..*" {
+	if cardinality.TargetToSource != MultiplicityZeroOrMany {
 		t.Fatalf("without uniqueness, inverse cardinality must remain many: %+v", cardinality)
+	}
+}
+
+func TestCardinalityDistinguishesRequiredNullableCompositeAndUnknown(t *testing.T) {
+	parent := Table{Schema: "public", Name: "parent", Columns: []Column{{Name: "tenant", NullabilityKnown: true}, {Name: "id", NullabilityKnown: true}}, PrimaryKey: []string{"tenant", "id"}, KeysKnown: true}
+	child := Table{Schema: "public", Name: "child", Columns: []Column{
+		{Name: "tenant_ref", NullabilityKnown: true}, {Name: "parent_ref", NullabilityKnown: true},
+	}, KeysKnown: true}
+	fk := ForeignKey{Name: "fk_child_parent", FromSchema: "public", FromTable: "child", ToSchema: "public", ToTable: "parent", Pairs: []ColumnPair{{From: "tenant_ref", To: "tenant"}, {From: "parent_ref", To: "id"}}}
+	schema := Schema{Tables: []Table{parent, child}, ForeignKeys: []ForeignKey{fk}}
+
+	cardinality, err := Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.SourceToTarget != MultiplicityExactlyOne || cardinality.TargetToSource != MultiplicityZeroOrMany {
+		t.Fatalf("required composite FK cardinality = %+v", cardinality)
+	}
+
+	schema.Tables[1].Columns[1].Nullable = true
+	cardinality, err = Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.SourceToTarget != MultiplicityZeroOrOne {
+		t.Fatalf("nullable composite FK cardinality = %+v", cardinality)
+	}
+
+	schema.Tables[1].Columns[1].Nullable = false
+	schema.Tables[1].UniqueConstraints = []UniqueConstraint{{Name: "uq_child_parent", Columns: []string{"parent_ref", "tenant_ref"}}}
+	cardinality, err = Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.TargetToSource != MultiplicityZeroOrOne {
+		t.Fatalf("composite unique FK cardinality = %+v", cardinality)
+	}
+
+	schema.Tables[1].Columns[0].NullabilityKnown = false
+	schema.Tables[1].UniqueConstraints = nil
+	schema.Tables[1].KeysKnown = false
+	cardinality, err = Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.SourceToTarget != MultiplicityUnknown || cardinality.TargetToSource != MultiplicityUnknown {
+		t.Fatalf("incomplete metadata should remain unknown: %+v", cardinality)
+	}
+}
+
+func TestCardinalitySelfReferenceAndIncompleteConstraint(t *testing.T) {
+	employee := Table{Schema: "public", Name: "employee", Columns: []Column{{Name: "id", NullabilityKnown: true}, {Name: "manager_id", NullabilityKnown: true}}, PrimaryKey: []string{"id"}, KeysKnown: true}
+	fk := ForeignKey{Name: "fk_manager", FromSchema: "public", FromTable: "employee", ToSchema: "public", ToTable: "employee", Pairs: []ColumnPair{{From: "manager_id", To: "id"}}}
+	schema := Schema{Tables: []Table{employee}, ForeignKeys: []ForeignKey{fk}}
+	cardinality, err := Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.SourceToTarget != MultiplicityExactlyOne || cardinality.TargetToSource != MultiplicityZeroOrMany {
+		t.Fatalf("self-reference cardinality = %+v", cardinality)
+	}
+
+	fk.Pairs[0].To = "missing_id"
+	cardinality, err = Cardinality(schema, fk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cardinality.SourceToTarget != MultiplicityUnknown || cardinality.TargetToSource != MultiplicityUnknown {
+		t.Fatalf("incomplete FK metadata should be unknown: %+v", cardinality)
 	}
 }
 
