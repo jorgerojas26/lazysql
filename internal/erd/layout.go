@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/mattn/go-runewidth"
 )
 
 const (
@@ -207,12 +209,12 @@ func entityWidth(table Table, showColumns bool, maxWidth int) int {
 
 func entityHeight(table Table, showColumns bool) int {
 	if showColumns {
-		return len(table.Columns) + 2
+		return max(3, len(table.Columns)+2)
 	}
 	if len(table.Columns) > 0 {
 		return 3
 	}
-	return 2
+	return 3
 }
 
 func tableDisplayName(table Table) string {
@@ -244,4 +246,4 @@ func columnDisplay(column Column, table Table) string {
 	return fmt.Sprintf("%s %s %s", strings.Join(markers, "/"), column.Name, column.Type)
 }
 
-func cellWidth(text string) int { return len([]rune(text)) }
+func cellWidth(text string) int { return runewidth.StringWidth(text) }
