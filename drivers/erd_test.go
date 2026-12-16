@@ -160,6 +160,20 @@ func TestERDIncomingForeignKeyCatalogPreservesSchemaAndOrder(t *testing.T) {
 	}
 }
 
+func TestClickHouseERDColumnsReadNullabilityFromType(t *testing.T) {
+	columns, err := erdColumns(DriverClickHouse, [][]string{
+		{"name", "type"},
+		{"id", "UInt64"},
+		{"nickname", "Nullable(String)"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(columns) != 2 || columns[0].Nullable || !columns[1].Nullable {
+		t.Fatalf("ClickHouse nullability was not parsed from column types: %+v", columns)
+	}
+}
+
 func TestERDUniqueConstraintsPreserveCompositeOrder(t *testing.T) {
 	for _, tc := range []struct{ provider, schema string }{{DriverPostgres, "public"}, {DriverMySQL, "shop"}, {DriverMSSQL, "dbo"}} {
 		t.Run(tc.provider, func(t *testing.T) {
