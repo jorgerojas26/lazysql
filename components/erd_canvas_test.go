@@ -30,17 +30,18 @@ func TestERDCanvasDrawsConnectedEntityBoxesAndSupportsNavigation(t *testing.T) {
 	screen.SetSize(100, 30)
 	canvas.Draw(screen)
 
-	foundParent, foundChild, foundConnector := false, false, false
+	foundParent, foundChild, foundConnector, foundManyCardinality := false, false, false, false
 	for y := 0; y < 30; y++ {
 		for x := 0; x < 100; x++ {
 			r, _, _, _ := screen.GetContent(x, y)
 			foundParent = foundParent || r == 'p'
 			foundChild = foundChild || r == 'c'
 			foundConnector = foundConnector || r == '▶' || r == '◀'
+			foundManyCardinality = foundManyCardinality || r == '*'
 		}
 	}
-	if !foundParent || !foundChild || !foundConnector {
-		t.Fatalf("canvas did not draw both entities and a connector (parent=%v child=%v connector=%v)", foundParent, foundChild, foundConnector)
+	if !foundParent || !foundChild || !foundConnector || !foundManyCardinality {
+		t.Fatalf("canvas did not draw entities, connector, and safe cardinality markers (parent=%v child=%v connector=%v many=%v)", foundParent, foundChild, foundConnector, foundManyCardinality)
 	}
 	if got := canvas.CurrentEntity(); got != graph.Root {
 		t.Fatalf("initial selected entity = %+v, want root %+v", got, graph.Root)
@@ -77,6 +78,22 @@ func TestERDCanvasExpandsAndClosesThroughCallbacks(t *testing.T) {
 	}
 	if got := appKeymapCommand(tcell.NewEventKey(tcell.KeyRune, 'j', tcell.ModNone)); got != commands.ERDSelectNext {
 		t.Fatalf("default ERD group command for j = %s", got)
+	}
+}
+
+func TestERDCanvasReservesSpaceForSelfReferenceAtCanvasEdge(t *testing.T) {
+	table := erd.Table{Schema: "public", Name: "employees", Columns: []erd.Column{{Name: "id", Type: "integer"}, {Name: "manager_id", Type: "integer"}}, PrimaryKey: []string{"id"}}
+	graph, err := erd.BuildGraph(erd.Schema{
+		Tables:      []erd.Table{table},
+		ForeignKeys: []erd.ForeignKey{{Name: "fk_manager", FromSchema: table.Schema, FromTable: table.Name, ToSchema: table.Schema, ToTable: table.Name, Pairs: []erd.ColumnPair{{From: "manager_id", To: "id"}}}},
+	}, erd.TableRef{Schema: table.Schema, Name: table.Name}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas := NewERDCanvas(graph, ERDCanvasCallbacks{})
+	position := canvas.layout.Entities[0]
+	if canvas.layout.Width < position.X+position.Width+4 || canvas.layout.Height < position.Y+position.Height+2 {
+		t.Fatalf("layout bounds %+v do not reserve the self-reference connector around entity %+v", canvas.layout, position)
 	}
 }
 
