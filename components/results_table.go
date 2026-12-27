@@ -2675,6 +2675,42 @@ func (table *ResultsTable) appendNewRow() {
 	table.StartEditingCell(newRowTableIndex, firstVisibleColumn, nil)
 }
 
+// copyCellValue returns the value a duplicate of the given cell is saved with.
+// NULL, EMPTY and DEFAULT are shown as plain words, so the text of the cell is
+// not enough to tell them apart from a string.
+func (table *ResultsTable) copyCellValue(rowIndex, columnIndex int, columnName string) models.CellValue {
+	cell := table.GetCell(rowIndex, columnIndex)
+	text := cellText(cell)
+	reference, _ := cell.GetReference().(string)
+
+	// Editing a cell changes its text but not its reference, so the reference
+	// only counts while both still match.
+	if reference == text+"&" {
+		switch text {
+		case "NULL":
+			return models.CellValue{Type: models.Null, Column: columnName, Value: text}
+		case "EMPTY":
+			return models.CellValue{Type: models.Empty, Column: columnName, Value: text}
+		case "DEFAULT":
+			return models.CellValue{Type: models.Default, Column: columnName, Value: text}
+		}
+	}
+
+	// The cells of a row that is not saved yet refer to its pending insert.
+	for _, change := range *table.state.listOfDBChanges {
+		if change.Type != models.DMLInsertType || change.PrimaryKeyInfo[0].Value != reference {
+			continue
+		}
+		for _, value := range change.Values {
+			if value.Column == columnName {
+				return value
+			}
+		}
+	}
+
+	return models.CellValue{Type: models.String, Column: columnName, Value: text}
+}
+
 func (table *ResultsTable) duplicateRow() {
 	row, _ := table.GetSelection()
 	if row <= 0 { // ignorer l'en-tête
@@ -2688,8 +2724,9 @@ func (table *ResultsTable) duplicateRow() {
 
 	for i, column := range dbColumns {
 		if i != 0 { // Skip the first row because they are the column names (e.x "Field", "Type", "Null", "Key", "Default", "Extra")
-			origCell := table.GetCell(row, i-1)
-			newRow[i-1] = models.CellValue{Type: models.String, Column: column[0], Value: cellText(origCell), TableRowIndex: newRowTableIndex, TableColumnIndex: i}
+			newRow[i-1] = table.copyCellValue(row, i-1, column[0])
+			newRow[i-1].TableRowIndex = newRowTableIndex
+			newRow[i-1].TableColumnIndex = i
 		}
 	}
 
