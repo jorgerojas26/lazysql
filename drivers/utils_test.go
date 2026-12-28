@@ -322,6 +322,19 @@ func Test_buildUpdateQuery(t *testing.T) {
 			wantArgs:  []any{"Alice", 1, "acme"},
 		},
 		{
+			name: "DEFAULT takes no placeholder",
+			values: []models.CellValue{
+				{Column: "id", Value: "2", Type: models.String},
+				{Column: "city", Value: "DEFAULT", Type: models.Default},
+				{Column: "name", Value: "Alice", Type: models.String},
+			},
+			primaryKeyInfo: []models.PrimaryKeyInfo{
+				{Name: "id", Value: 1},
+			},
+			wantQuery: `UPDATE "test_table" SET "id" = $1, "city" = DEFAULT, "name" = $2 WHERE "id" = $3`,
+			wantArgs:  []any{"2", "Alice", 1},
+		},
+		{
 			name:           "empty PKI returns empty query",
 			values:         []models.CellValue{{Column: "name", Value: "x", Type: models.String}},
 			primaryKeyInfo: []models.PrimaryKeyInfo{},

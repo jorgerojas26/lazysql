@@ -320,7 +320,6 @@ func buildPlaceholders(values []models.CellValue, driver Driver) []string {
 		// 	placeholders = append(placeholders, "NULL")
 		case models.Default:
 			placeholders = append(placeholders, "DEFAULT")
-			index--
 		default:
 			placeholders = append(placeholders, driver.FormatPlaceholder(index))
 			index++
