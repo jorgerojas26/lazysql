@@ -28,6 +28,8 @@ type Sidebar struct {
 	state           *SidebarState
 	FieldParameters []*SidebarFieldParameters
 	subscribers     []chan models.StateChange
+	shownRow        func() (int, error) // Finds the row of the table that the fields show
+	editedRow       func() (int, error) // The same for the row that is being edited
 	ReadOnly        bool
 }
 
@@ -229,6 +231,7 @@ func (sidebar *Sidebar) inputCapture(event *tcell.EventKey) *tcell.EventKey {
 			return event
 		}
 
+		sidebar.editedRow = sidebar.shownRow
 		sidebar.Publish(models.StateChange{Key: eventSidebarEditing, Value: true})
 
 		currentItemIndex := sidebar.GetCurrentFieldIndex()
@@ -281,6 +284,7 @@ func (sidebar *Sidebar) inputCapture(event *tcell.EventKey) *tcell.EventKey {
 
 		list := NewSetValueList(sidebar.state.dbProvider)
 
+		sidebar.editedRow = sidebar.shownRow
 		sidebar.Publish(models.StateChange{Key: eventSidebarEditing, Value: true})
 
 		list.OnFinish(func(selection models.CellValueType, value string) {
