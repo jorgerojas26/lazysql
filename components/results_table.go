@@ -596,38 +596,26 @@ func (table *ResultsTable) AddRows(rows [][]string) {
 }
 
 func (table *ResultsTable) AddInsertedRows() {
-	inserts := make([]models.DBDMLChange, 0)
+	rowIndex := table.GetRowCount()
 
-	for _, change := range *table.state.listOfDBChanges {
-		if change.Type == models.DMLInsertType {
-			inserts = append(inserts, change)
+	for _, insert := range *table.state.listOfDBChanges {
+		if insert.Type != models.DMLInsertType || insert.Table != table.GetTableName() || insert.Database != table.GetDatabaseName() {
+			continue
 		}
-	}
 
-	rows := make([][]models.CellValue, len(inserts))
-
-	if len(inserts) > 0 {
-		for i, insert := range inserts {
-			if insert.Table == table.GetTableName() && insert.Database == table.GetDatabaseName() {
-				rows[i] = insert.Values
-			}
-		}
-	}
-
-	rowCount := table.GetRowCount()
-	for i, row := range rows {
-		rowIndex := rowCount + i
-
-		for j, cell := range row {
+		for j, cell := range insert.Values {
 			tableCell := tview.NewTableCell(tview.Escape(cell.Value.(string)))
 			tableCell.SetExpansion(1)
-			tableCell.SetReference(inserts[i].PrimaryKeyInfo[0].Value)
+			tableCell.SetReference(insert.PrimaryKeyInfo[0].Value)
 
 			tableCell.SetTextColor(app.Styles.PrimaryTextColor)
 			tableCell.SetBackgroundColor(app.Styles.TableInsertColor)
 
 			table.SetCell(rowIndex, j, tableCell)
 		}
+
+		table.insertShownRecord(rowIndex)
+		rowIndex++
 	}
 }
 
@@ -772,9 +760,9 @@ func (table *ResultsTable) tableInputCapture(event *tcell.EventKey) *tcell.Event
 	} else if command == commands.GotoStart {
 		table.Select(selectedRowIndex, 0)
 	} else if command == commands.GotoBottom {
-		table.Select(1, selectedColumnIndex)
-	} else if command == commands.GotoTop {
 		table.Select(rowCount-1, selectedColumnIndex)
+	} else if command == commands.GotoTop {
+		table.Select(1, selectedColumnIndex)
 	} else if eventKey == 4 { // Ctrl + D
 		if selectedRowIndex+7 > rowCount-1 {
 			table.Select(rowCount-1, selectedColumnIndex)
@@ -2370,9 +2358,21 @@ func (table *ResultsTable) AppendNewChange(changeType models.DMLType, rowIndex i
 		return nil
 	}
 
-	change := table.changeOfRow(rowIndex)
-	if len(change.PrimaryKeyInfo) == 0 {
-		return fmt.Errorf("primary key not found for row %d", rowIndex)
+	if table.Menu != nil && table.GetTableName() != "" && table.Menu.GetSelectedOption() != 1 {
+		return errors.New("records can only be edited in the Records tab")
+	}
+
+	key, err := table.primaryKeyValue(rowIndex)
+	if err != nil {
+		return err
+	}
+	if len(key) == 0 {
+		return fmt.Errorf("no key columns found for row %d", rowIndex)
+	}
+	change := models.DBDMLChange{
+		Database:       table.GetDatabaseName(),
+		Table:          table.GetTableName(),
+		PrimaryKeyInfo: key,
 	}
 
 	originalValue := ""
@@ -2452,12 +2452,27 @@ func (table *ResultsTable) trackRow(rowIndex int) func() (int, error) {
 	}
 }
 
-// GetPrimaryKeyValue returns the key of the record that the row shows. It is
-// empty if there is no record or if the key can not find it.
 func (table *ResultsTable) GetPrimaryKeyValue(rowIndex int) []models.PrimaryKeyInfo {
-	shown := table.state.shownRecords
-	if rowIndex < 0 || rowIndex >= len(shown) {
+	info, err := table.primaryKeyValue(rowIndex)
+	if err != nil {
 		return nil
+	}
+	return info
+}
+
+func (table *ResultsTable) primaryKeyValue(rowIndex int) ([]models.PrimaryKeyInfo, error) {
+	shown := table.state.shownRecords
+	if len(shown) == 0 {
+		if table.GetIsLoading() {
+			return nil, errors.New("the rows are loading, wait for them to arrive")
+		}
+		if shown == nil {
+			return nil, errors.New("the rows are not loaded, press R to reload them")
+		}
+		return nil, errors.New("the rows were loaded again, please repeat the change")
+	}
+	if rowIndex <= 0 || rowIndex >= len(shown) || shown[rowIndex] == nil {
+		return nil, errors.New("the rows were loaded again, please repeat the change")
 	}
 
 	record := shown[rowIndex]
@@ -2471,16 +2486,16 @@ func (table *ResultsTable) GetPrimaryKeyValue(rowIndex int) []models.PrimaryKeyI
 	for _, columnName := range columnNames {
 		columnIndex := table.GetColumnIndexByName(columnName)
 		if columnIndex < 0 || columnIndex >= len(record) {
-			return nil
+			return nil, fmt.Errorf("the key column %q is not in the table", columnName)
 		}
 		switch record[columnIndex] {
 		case "NULL&", "EMPTY&":
-			return nil // The query would look for this text
+			return nil, fmt.Errorf("row %d has no value in the key column %q", rowIndex, columnName)
 		}
 		info = append(info, models.PrimaryKeyInfo{Name: columnName, Value: record[columnIndex]})
 	}
 
-	return info
+	return info, nil
 }
 
 func (table *ResultsTable) SetRowColor(rowIndex int, color tcell.Color) {
@@ -2643,10 +2658,15 @@ func (table *ResultsTable) appendNewRow() {
 	usage.Feature(telemetry.RowInsert)
 	*table.state.listOfDBChanges = append(*table.state.listOfDBChanges, newInsert)
 
+	table.insertShownRecord(newRowTableIndex)
 	table.AppendNewRow(newRow, newRowTableIndex, newRowUUID)
 
 	_, firstVisibleColumn := table.GetSelection()
 	table.StartEditingCell(newRowTableIndex, firstVisibleColumn, nil)
+}
+
+func (table *ResultsTable) insertShownRecord(rowIndex int) {
+	table.state.shownRecords = slices.Insert(table.state.shownRecords, min(rowIndex, len(table.state.shownRecords)), nil)
 }
 
 func (table *ResultsTable) duplicateRow() {
@@ -2679,7 +2699,7 @@ func (table *ResultsTable) duplicateRow() {
 	*table.state.listOfDBChanges = append(*table.state.listOfDBChanges, newInsert)
 
 	table.InsertRow(newRowTableIndex)
-	table.state.shownRecords = slices.Insert(table.state.shownRecords, min(newRowTableIndex, len(table.state.shownRecords)), nil)
+	table.insertShownRecord(newRowTableIndex)
 
 	table.AppendNewRow(newRow, newRowTableIndex, newRowUUID)
 

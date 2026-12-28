@@ -177,6 +177,7 @@ func TestChangesHitTheRowOnTheScreen(t *testing.T) {
 		"generated column, last cell":    {generated, []step{{2, 2, "C n"}}, "1 10 x, 2 20 NULL&"},
 		"columns are not records":        {people, []step{{1, 0, "2"}, {2, 0, "C n"}}, "1 Ada, 2 Bob, 3 Cy, 4 Di"},
 		"edit of a deleted row":          {people, []step{{2, 0, "d"}, {2, 1, "c Clear X Enter"}}, "1 Ada, 3 Cy, 4 Di"},
+		"append, copy and edit below":    {people, []step{{1, 0, "o Clear 9 Enter"}, {1, 0, "O Clear 8 Enter"}, {5, 1, "c Clear Z Enter"}}, "1 Ada, 2 Bob, 3 Cy, 4 Z, 8 Ada, 9 NULL&"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			screen := openRecordsScreen(t, test.statements)
@@ -273,5 +274,112 @@ func TestRecordsStayInTheirDatabase(t *testing.T) {
 	screen.table.Tree.SetSelectedDatabase("other")
 	if got := screen.table.GetDatabaseName(); got != "main" {
 		t.Errorf("the table is now in the database %q", got)
+	}
+}
+
+func TestRowsWithoutKeyGiveClearError(t *testing.T) {
+	const (
+		people    = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Ada'), (2, 'Bob')"
+		withNull  = "CREATE TABLE t (a INTEGER, b TEXT); INSERT INTO t VALUES (1, 'x'), (1, NULL), (2, 'z')"
+		withEmpty = "CREATE TABLE t (a INTEGER, b TEXT); INSERT INTO t VALUES (1, ''), (2, 'z')"
+	)
+
+	for name, test := range map[string]struct {
+		statements string
+		prepare    func(*recordsScreen)
+		failure    string
+		want       string
+	}{
+		"null in key column": {
+			withNull,
+			func(screen *recordsScreen) { screen.selectCell(2, 1) },
+			`key column "b"`,
+			"1 x, 1 NULL&, 2 z",
+		},
+		"empty string in key column": {
+			withEmpty,
+			func(screen *recordsScreen) { screen.selectCell(1, 1) },
+			`key column "b"`,
+			"1 EMPTY&, 2 z",
+		},
+		"key column is not in the records": {
+			people,
+			func(screen *recordsScreen) {
+				App.QueueUpdate(func() { screen.table.state.primaryKeyColumnNames = []string{"hidden"} })
+				screen.selectCell(1, 1)
+			},
+			`key column "hidden"`,
+			"1 Ada, 2 Bob",
+		},
+		"rows are loading": {
+			people,
+			func(screen *recordsScreen) {
+				App.QueueUpdate(func() {
+					screen.table.state.shownRecords = nil
+					screen.table.SetLoading(true)
+				})
+				screen.selectCell(1, 1)
+			},
+			"rows are loading",
+			"1 Ada, 2 Bob",
+		},
+		"rows are not loaded": {
+			people,
+			func(screen *recordsScreen) {
+				App.QueueUpdate(func() {
+					screen.table.state.shownRecords = nil
+					screen.table.SetLoading(false)
+				})
+				screen.selectCell(1, 1)
+			},
+			"rows are not loaded",
+			"1 Ada, 2 Bob",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := openRecordsScreen(t, test.statements)
+			test.prepare(screen)
+			screen.press("c Clear q Enter")
+			screen.waitFor("the error", func() bool { return screen.table.state.error != "" })
+
+			if got := screen.table.state.error; !strings.Contains(got, test.failure) {
+				t.Errorf("error is %q, want it to mention %q", got, test.failure)
+			}
+			if got := screen.save(); got != test.want {
+				t.Errorf("saved %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAddInsertedRowsSkipsOtherDatabases(t *testing.T) {
+	screen := openRecordsScreen(t, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Ada'), (2, 'Bob')")
+	screen.changes = append(screen.changes,
+		models.DBDMLChange{
+			Type:           models.DMLInsertType,
+			Database:       "other",
+			Table:          "t",
+			PrimaryKeyInfo: []models.PrimaryKeyInfo{{Value: "other"}},
+			Values:         []models.CellValue{{Column: "id", Value: "9"}, {Column: "name", Value: "Other"}},
+		},
+		models.DBDMLChange{
+			Type:           models.DMLInsertType,
+			Database:       "main",
+			Table:          "t",
+			PrimaryKeyInfo: []models.PrimaryKeyInfo{{Value: "mine"}},
+			Values:         []models.CellValue{{Column: "id", Value: "8"}, {Column: "name", Value: "Mine"}},
+		},
+	)
+
+	screen.press("1")
+
+	var rowCount int
+	var firstCell string
+	App.QueueUpdate(func() {
+		rowCount = screen.table.GetRowCount()
+		firstCell = screen.table.GetCell(3, 0).Text
+	})
+	if rowCount != 4 || firstCell != "8" {
+		t.Errorf("row count %d, first cell %q; want 4 rows with the inserted row at 3", rowCount, firstCell)
 	}
 }
