@@ -804,6 +804,60 @@ lazysql
 
 Note: Undefined environment variables will be replaced with an empty string.
 
+## AI SQL chat
+
+AI is disabled by default. Run `lazysql ai login` to connect ChatGPT or an OpenCode Go subscription, choose a model, and explicitly enable AI. Use `lazysql ai logout` to manage saved authentication; both commands accept `--config path`.
+
+### AI configuration
+
+`lazysql ai login` writes the selected model into your configuration file. The `[ai]` section can also be edited by hand:
+
+```toml
+[ai]
+enabled = true
+provider = "chatgpt"              # "chatgpt" or "opencode-go"
+model = "gpt-5.1-codex"           # a model reported by `lazysql ai login`
+api_format = "responses"          # per-model wire format, see below
+api_key_env = "OPENCODE_API_KEY"  # OpenCode Go key source; the saved key is used when unset
+context_window = 200000           # optional context estimate override
+thinking = "medium"               # optional saved thinking level
+thinking_mode = "effort"          # optional: "effort", "budget" or "toggle"
+thinking_budget = 4096            # optional token budget for "budget" thinking
+```
+
+- `provider = "chatgpt"` uses the OAuth session saved by `lazysql ai login` and always speaks the `responses` format.
+- `provider = "opencode-go"` reads the subscription key from `api_key_env` (default `OPENCODE_API_KEY`) or from the key saved by `lazysql ai login`. `api_format` must match the model: `chat-completions` (default), `responses`, `anthropic` or `gemini`. The model catalog shown during login records the right format for each model, so letting `lazysql ai login` choose the model keeps `api_format` in sync.
+- `thinking`, `thinking_mode` and `thinking_budget` are written by the thinking picker in AI chat; they are only sent when the selected model supports thinking.
+
+Press **Ctrl-G** from a database workspace to open AI chat. Fresh chats start with a compact input and expand after sending. The input grows with typed or pasted multiline drafts, then scrolls when it reaches its height limit. Responses stream into a conversation with syntax-highlighted SQL and lightweight Markdown formatting for explanations: headings, lists, bold text, and inline code. Other Markdown is shown as plain text. **Use query** inserts SQL into an editor; it never executes it automatically.
+
+The conversation lives in memory for the current connection workspace: hiding the chat, switching tabs or changing focus keeps it, while reconnecting or restarting LazySQL starts a new one. Error and status notices stay in the transcript but are never resent to the model.
+
+The model and thinking controls in the input border are clickable. Selections are saved, the current thinking level is retained when supported by the next model, and selectors are locked during generation. Context estimates are refreshed when sending or opening Context, not on every keystroke. Context details include a concise usage summary and the full last outbound request body, including instructions, conversation, and schema/tool context, without authentication headers. Oversized context produces a warning rather than silently trimming it to fit a selected model.
+
+### AI chat keybindings
+
+| Key | Action |
+| --- | --- |
+| Ctrl-G | Open/hide chat without discarding the conversation or draft |
+| Enter | Send the message |
+| Alt-Enter / Ctrl-J | Insert a newline; Shift-Enter and Ctrl-Enter also work when distinguished by the terminal |
+| Ctrl-U / Ctrl-D | Scroll the chat or selected context tab up/down half a page, without moving input focus |
+| Ctrl-Y | Use the latest completed SQL query without executing it |
+| Ctrl-X | Stop generation |
+| Ctrl-N | Start a new chat; while a picker is open, move to its next item instead |
+| Ctrl-O | Toggle the model picker |
+| Ctrl-T | Toggle the thinking picker; outside AI chat, this remains the theme-picker shortcut |
+| Ctrl-K | Toggle chat/context screens |
+| Tab / Shift-Tab | Move between visible controls; in the model picker, switch between search and list |
+| Esc | Cancel the picker, or hide chat when no picker is open |
+
+In either picker, **Up/Down** or **Ctrl-P/Ctrl-N** navigate and **Enter** selects. Pressing its opening shortcut again closes the picker without changing the selection; the other selector shortcut switches pickers. Only the model picker has search. **Ctrl-R** retries catalog loading if it fails.
+
+On the context screen, **1/2** select Usage/Conversation, and **[/]** switch tabs (using the configured table previous/next-tab bindings). The message input is hidden there. Click a completed SQL block to use that specific query; partial SQL cannot be used.
+
+The global chat shortcut is configurable with `[keymap.Global] GenerateSQL = "Ctrl-G"`. The modal-specific shortcuts above are fixed. As with other Ctrl-key shortcuts, terminal support matters: **Ctrl-M is Enter**, so Models uses **Ctrl-O** instead.
+
 <!-- KEYBINDINGS -->
 
 ## Keybindings
