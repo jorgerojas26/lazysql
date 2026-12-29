@@ -26,7 +26,6 @@ func NewResultsFilter() *ResultsTableFilter {
 	}
 	filterBg := app.Styles.EditorStatusBarBackgroundColor
 	recordsFilter.SetDirection(tview.FlexRowCSS)
-	recordsFilter.SetBorderPadding(0, 0, 1, 1)
 	recordsFilter.SetBackgroundColor(filterBg)
 	recordsFilter.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
 		bgStyle := tcell.StyleDefault.Background(app.Styles.EditorStatusBarBackgroundColor)
@@ -116,31 +115,26 @@ func (filter *ResultsTableFilter) SetCurrentFilterUnsafe(whereClause string) {
 
 // Function to blur
 func (filter *ResultsTableFilter) RemoveHighlight() {
-	filter.applyStripBackground()
-	filter.Label.SetTextColor(app.Styles.InverseTextColor)
-	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
-	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
+	filter.setColors(app.Styles.InverseTextColor, app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) RemoveLocalHighlight() {
-	filter.applyStripBackground()
-	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
-	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
-	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
+	filter.setColors(app.Styles.TertiaryTextColor, app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) Highlight() {
-	filter.applyStripBackground()
-	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
-	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
-	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
+	filter.setColors(app.Styles.TertiaryTextColor, app.Styles.PrimaryTextColor)
 }
 
 func (filter *ResultsTableFilter) HighlightLocal() {
+	filter.setColors(app.Styles.TertiaryTextColor, app.Styles.PrimaryTextColor)
+}
+
+func (filter *ResultsTableFilter) setColors(labelColor, fieldColor tcell.Color) {
 	filter.applyStripBackground()
-	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
+	filter.Label.SetTextColor(labelColor)
 	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
-	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
+	filter.Input.SetFieldTextColor(fieldColor)
 }
 
 func (filter *ResultsTableFilter) applyStripBackground() {

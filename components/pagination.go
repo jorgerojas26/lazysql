@@ -44,7 +44,6 @@ type Pagination struct {
 
 func NewPagination() *Pagination {
 	wrapper := tview.NewFlex()
-	wrapper.SetBorderPadding(0, 0, 1, 1)
 	wrapper.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
 		title := wrapper.GetTitle()
 		reserve := 0

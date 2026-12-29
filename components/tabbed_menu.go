@@ -462,21 +462,21 @@ func (t *TabbedPane) SwitchToTabByReference(reference string) *Tab {
 }
 
 func (t *TabbedPane) HighlightTabHeader(tab *Tab) {
-	t.styleHeaders(tab, app.Styles.PrimaryTextColor)
+	t.styleHeaders(tab)
 }
 
 func (t *TabbedPane) Highlight() {
-	t.styleHeaders(t.state.CurrentTab, app.Styles.PrimaryTextColor)
+	t.styleHeaders(t.state.CurrentTab)
 }
 
 func (t *TabbedPane) SetBlur() {
-	t.styleHeaders(t.state.CurrentTab, app.Styles.InverseTextColor)
+	t.styleHeaders(t.state.CurrentTab)
 }
 
 // styleHeaders paints the selected tab with a solid background and dims
 // inactive tabs with centered dot separators between them so the strip stays
 // distinct from the sub-view menu below without adding a border or extra row.
-func (t *TabbedPane) styleHeaders(selected *Tab, _ tcell.Color) {
+func (t *TabbedPane) styleHeaders(selected *Tab) {
 	selectedStyle := tcell.StyleDefault.
 		Background(app.Styles.SecondaryTextColor).
 		Foreground(app.Styles.ContrastSecondaryTextColor)

@@ -42,12 +42,6 @@ func NewResultsTableMenu() *ResultsTableMenu {
 		label := fmt.Sprintf("%s [%d]", item, i+1)
 		textview := tview.NewTextView().SetText(label)
 
-		if i == 0 {
-			textview.SetTextColor(app.Styles.SecondaryTextColor)
-		} else {
-			textview.SetTextColor(app.Styles.PrimaryTextColor)
-		}
-
 		menu.MenuItems = append(menu.MenuItems, textview)
 		menu.AddItem(textview, len(label), 0, false)
 
@@ -58,6 +52,7 @@ func NewResultsTableMenu() *ResultsTableMenu {
 		}
 	}
 
+	menu.SetFocus()
 	return menu
 }
 
@@ -69,14 +64,7 @@ func (menu *ResultsTableMenu) GetSelectedOption() int {
 func (menu *ResultsTableMenu) SetSelectedOption(option int) {
 	if menu.state.SelectedOption != option {
 		menu.state.SelectedOption = option
-
-		for i, item := range menu.MenuItems {
-			if i+1 == option {
-				item.SetTextColor(app.Styles.SecondaryTextColor)
-			} else {
-				item.SetTextColor(app.Styles.PrimaryTextColor)
-			}
-		}
+		menu.SetFocus()
 	}
 }
 
