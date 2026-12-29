@@ -7,6 +7,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 
 	cmd "github.com/jorgerojas26/lazysql/commands"
+	"github.com/jorgerojas26/lazysql/helpers/logger"
 	"github.com/jorgerojas26/lazysql/keymap"
 	"github.com/jorgerojas26/lazysql/models"
 )
@@ -54,6 +55,7 @@ const (
 	QueryHistoryGroup = "queryhistory"
 	TabbedMenuGroup   = "tabbedmenu"
 	JSONViewerGroup   = "jsonviewer"
+	ERDGroup          = "erd"
 )
 
 // Define a global KeymapSystem object with default keybinds
@@ -88,6 +90,7 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'q'}, Cmd: cmd.Quit, Description: "Quit"},
 		},
 		TreeGroup: {
+			Bind{Key: Key{Char: 'D'}, Cmd: cmd.ExportERD, Description: "View selected database/table ERD"},
 			Bind{Key: Key{Char: 'g'}, Cmd: cmd.GotoTop, Description: "Go to top"},
 			Bind{Key: Key{Char: 'G'}, Cmd: cmd.GotoBottom, Description: "Go to bottom"},
 			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.Execute, Description: "Open"},
@@ -105,6 +108,20 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'c'}, Cmd: cmd.TreeCollapseAll, Description: "Collapse all"},
 			Bind{Key: Key{Char: 'e'}, Cmd: cmd.ExpandAll, Description: "Expand all"},
 			Bind{Key: Key{Char: 'R'}, Cmd: cmd.Refresh, Description: "Refresh tree"},
+		},
+		ERDGroup: {
+			Bind{Key: Key{Char: 'k'}, Cmd: cmd.ERDSelectPrevious, Description: "Select previous ERD entity"},
+			Bind{Key: Key{Char: 'j'}, Cmd: cmd.ERDSelectNext, Description: "Select next ERD entity"},
+			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.ERDExpand, Description: "Expand selected entity relationships"},
+			Bind{Key: Key{Code: tcell.KeyUp}, Cmd: cmd.ERDPanUp, Description: "Move ERD canvas up"},
+			Bind{Key: Key{Code: tcell.KeyDown}, Cmd: cmd.ERDPanDown, Description: "Move ERD canvas down"},
+			Bind{Key: Key{Code: tcell.KeyLeft}, Cmd: cmd.ERDPanLeft, Description: "Move ERD canvas left"},
+			Bind{Key: Key{Code: tcell.KeyRight}, Cmd: cmd.ERDPanRight, Description: "Move ERD canvas right"},
+			Bind{Key: Key{Char: 'c'}, Cmd: cmd.ERDToggleColumns, Description: "Fold/unfold ERD columns"},
+			Bind{Key: Key{Char: 't'}, Cmd: cmd.ERDToggleDataTypes, Description: "Show/hide ERD data types"},
+			Bind{Key: Key{Char: 'n'}, Cmd: cmd.ERDToggleNullability, Description: "Show/hide ERD nullability"},
+			Bind{Key: Key{Char: 'm'}, Cmd: cmd.ERDExportMermaid, Description: "Export current ERD graph as Mermaid"},
+			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.ERDClose, Description: "Close ERD viewer"},
 		},
 		TreeFilterGroup: {
 			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.UnfocusTreeFilter, Description: "Unfocus tree filter"},
@@ -267,13 +284,145 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 			return fmt.Errorf("unknown keymap group: %s", groupName)
 		}
 
-		updated, err := setBindings(bindings, group, groupName)
+		defaults := append(Map(nil), group...)
+		updated, err := setBindings(bindings, append(Map(nil), group...), groupName)
 		if err != nil {
 			return err
+		}
+		if groupKey == TreeGroup {
+			// A pre-existing user binding to D takes precedence over the new
+			// default. Users can explicitly assign ExportERD another key.
+			explicitERD := false
+			for name := range bindings {
+				if name == cmd.ExportERD.String() {
+					explicitERD = true
+				}
+			}
+			for i, bind := range updated {
+				if bind.Cmd != cmd.ExportERD {
+					continue
+				}
+				for j, other := range updated {
+					if i == j || bind.Key != other.Key {
+						continue
+					}
+					if explicitERD {
+						fallbackKey := Key{}
+						for _, defaultBind := range defaults {
+							if defaultBind.Cmd == cmd.ExportERD {
+								fallbackKey = defaultBind.Key
+								break
+							}
+						}
+						fallbackAvailable := true
+						for j, candidate := range updated {
+							if j != i && candidate.Key == fallbackKey {
+								fallbackAvailable = false
+								break
+							}
+						}
+						if fallbackAvailable {
+							updated[i].Key = fallbackKey
+							logger.Warn("keymap: ERD shortcut conflicts; using the default ERD key instead", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
+						} else {
+							updated = append(updated[:i], updated[i+1:]...)
+							logger.Warn("keymap: ERD shortcut conflicts; disabled", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
+						}
+					} else {
+						updated = append(updated[:i], updated[i+1:]...)
+						logger.Warn("keymap: ERD shortcut key already assigned; disabled", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
+					}
+					break
+				}
+				break
+			}
+		}
+		if groupKey == ERDGroup {
+			explicit := make(map[string]bool, len(bindings))
+			for name := range bindings {
+				explicit[name] = true
+			}
+			for {
+				resolved := false
+				for i := 0; i < len(updated) && !resolved; i++ {
+					for j := i + 1; j < len(updated); j++ {
+						if updated[i].Key != updated[j].Key || updated[i].Cmd == updated[j].Cmd {
+							continue
+						}
+						left, right := updated[i], updated[j]
+						leftExplicit := explicit[left.Cmd.String()]
+						rightExplicit := explicit[right.Cmd.String()]
+						if leftExplicit && rightExplicit {
+							return fmt.Errorf("key %s conflicts between %s and %s in group %s", left.Key, left.Cmd, right.Cmd, groupName)
+						}
+						if !leftExplicit && !rightExplicit {
+							return fmt.Errorf("default key %s conflicts between %s and %s in group %s", left.Key, left.Cmd, right.Cmd, groupName)
+						}
+						drop := i
+						preserved := right
+						if leftExplicit {
+							drop = j
+							preserved = left
+						}
+						logger.Warn("keymap: explicit shortcut disables conflicting default", map[string]any{"key": left.Key.String(), "assigned": preserved.Cmd.String(), "disabled": updated[drop].Cmd.String(), "group": groupName})
+						updated = append(updated[:drop], updated[drop+1:]...)
+						resolved = true
+						break
+					}
+				}
+				if !resolved {
+					break
+				}
+			}
+			if !hasKeymapCommand(updated, cmd.ERDClose) {
+				fallbackKey := erdCloseFallbackKey(updated)
+				description := "Close ERD viewer"
+				for _, defaultBind := range defaults {
+					if defaultBind.Cmd == cmd.ERDClose {
+						description = defaultBind.Description
+						break
+					}
+				}
+				updated = append(updated, Bind{Key: fallbackKey, Cmd: cmd.ERDClose, Description: description})
+				logger.Warn("keymap: ERD close shortcut reassigned to keep the viewer closable", map[string]any{"key": fallbackKey.String(), "group": groupName})
+			}
 		}
 
 		Keymaps.Groups[groupKey] = updated
 	}
 
 	return nil
+}
+
+func hasKeymapCommand(binds Map, command cmd.Command) bool {
+	for _, bind := range binds {
+		if bind.Cmd == command {
+			return true
+		}
+	}
+	return false
+}
+
+func erdCloseFallbackKey(binds Map) Key {
+	used := make(map[Key]bool, len(binds))
+	for _, bind := range binds {
+		used[bind.Key] = true
+	}
+	candidates := []Key{{Char: 'q'}, {Char: 'Q'}, {Code: tcell.KeyCtrlQ}, {Char: 'x'}, {Char: 'X'}}
+	for _, key := range candidates {
+		if !used[key] {
+			return key
+		}
+	}
+	for r := 'a'; r <= 'z'; r++ {
+		key := Key{Char: r}
+		if !used[key] {
+			return key
+		}
+		upper := Key{Char: r - 'a' + 'A'}
+		if !used[upper] {
+			return upper
+		}
+	}
+	return Key{Char: 'q'}
 }

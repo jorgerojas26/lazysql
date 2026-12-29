@@ -210,7 +210,7 @@ func (db *MSSQL) GetTableColumnsBulk(ctx context.Context, database string, table
 		filters = append(filters, fmt.Sprintf("(s.name = @p%d AND t.name = @p%d)", schemaArg, tableArg))
 	}
 
-	query := db.databasePrefix(database) + `
+	query := db.catalogQuery(database, `
 		SELECT s.name AS schema_name,
 			t.name AS table_name,
 			c.name AS column_name,
@@ -225,10 +225,10 @@ func (db *MSSQL) GetTableColumnsBulk(ctx context.Context, database string, table
 		LEFT JOIN sys.default_constraints def ON c.default_object_id = def.parent_column_id
 		LEFT JOIN sys.extended_properties ep ON ep.major_id = c.object_id
 			AND ep.minor_id = c.column_id AND ep.name = 'MS_Description'
-		WHERE (` + strings.Join(filters, " OR ") + `)
+		WHERE (`+strings.Join(filters, " OR ")+`)
 			AND ty.name <> 'sysname'
 		ORDER BY s.name, t.name, c.column_id;
-	`
+	`)
 	rows, err := db.Connection.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

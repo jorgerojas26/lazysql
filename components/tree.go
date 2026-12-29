@@ -44,6 +44,7 @@ type Tree struct {
 	loadGeneration      uint64
 	loadCancel          context.CancelFunc
 	queueUpdateDraw     func(func())
+	onShowERD           func(string, string, string)
 }
 
 type TreeNodeType int
@@ -232,6 +233,24 @@ func NewTree(dbName string, dbdriver drivers.Driver, schemas []string) *Tree {
 		command := app.Keymaps.Group(app.TreeGroup).Resolve(event)
 
 		switch command {
+		case commands.ExportERD:
+			node := tree.GetCurrentNode()
+			if node != nil && tree.GetRoot() != nil && tree.onShowERD != nil {
+				for _, databaseNode := range tree.GetRoot().GetChildren() {
+					if node == databaseNode {
+						if database, ok := node.GetReference().(string); ok {
+							tree.onShowERD(database, "", "")
+						}
+						break
+					}
+				}
+				if _, ok := node.GetReference().(string); ok {
+					if data := tree.GetTreeNodeData(node); data != nil && data.Type == NodeTypeTable {
+						tree.onShowERD(data.Database, data.Schema, data.Name)
+					}
+				}
+			}
+			return nil
 		case commands.GotoBottom:
 			childrens := tree.GetRoot().GetChildren()
 			lastNode := childrens[len(childrens)-1]
@@ -336,6 +355,53 @@ func NewTree(dbName string, dbdriver drivers.Driver, schemas []string) *Tree {
 	tree.Wrapper.AddItem(tree, 0, 1, true)
 
 	return tree
+}
+
+func (tree *Tree) MouseHandler() func(tview.MouseAction, *tcell.EventMouse, func(tview.Primitive)) (bool, tview.Primitive) {
+	defaultHandler := tree.TreeView.MouseHandler()
+	return func(action tview.MouseAction, event *tcell.EventMouse, setFocus func(tview.Primitive)) (bool, tview.Primitive) {
+		if action == tview.MouseLeftDown {
+			x, y := event.Position()
+			if tree.InRect(x, y) {
+				// Resolve the visible row before TreeView handles the mouse-down:
+				// the redraw it triggers can otherwise shift the scroll offset
+				// under the pointer.
+				_, rectY, _, _ := tree.GetInnerRect()
+				row := y - rectY + tree.GetScrollOffset()
+				if node := tree.visibleNode(row); node != nil {
+					tree.SetCurrentNode(node)
+				}
+			}
+		}
+		return defaultHandler(action, event, setFocus)
+	}
+}
+
+func (tree *Tree) visibleNode(index int) *tview.TreeNode {
+	if index < 0 {
+		return nil
+	}
+	nodes := visibleNodes(tree.GetRoot(), 0)
+	if index >= len(nodes) {
+		return nil
+	}
+	return nodes[index]
+}
+
+func visibleNodes(node *tview.TreeNode, level int) []*tview.TreeNode {
+	if node == nil {
+		return nil
+	}
+	var nodes []*tview.TreeNode
+	if level > 0 {
+		nodes = append(nodes, node)
+	}
+	if node.IsExpanded() {
+		for _, child := range node.GetChildren() {
+			nodes = append(nodes, visibleNodes(child, level+1)...)
+		}
+	}
+	return nodes
 }
 
 func (tree *Tree) databasesToNodes(children map[string][]string, node *tview.TreeNode, defaultExpanded bool) {

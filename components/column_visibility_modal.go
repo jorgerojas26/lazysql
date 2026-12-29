@@ -13,16 +13,20 @@ import (
 
 type ColumnVisibilityModal struct {
 	*tview.Flex
-	panel     *tview.Flex
-	list      *tview.List
-	search    *tview.InputField
-	status    *tview.TextView
-	tableName string
-	columns   []string
-	hidden    map[string]bool
-	filtered  []string
-	focusable []tview.Primitive
-	onApply   func([]string) error
+	panel        *tview.Flex
+	list         *tview.List
+	search       *tview.InputField
+	status       *tview.TextView
+	allButton    *tview.Button
+	noneButton   *tview.Button
+	applyButton  *tview.Button
+	cancelButton *tview.Button
+	tableName    string
+	columns      []string
+	hidden       map[string]bool
+	filtered     []string
+	focusable    []tview.Primitive
+	onApply      func([]string) error
 }
 
 func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) error, onCancel func()) *ColumnVisibilityModal {
@@ -83,6 +87,9 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 			case 'a', 'A':
 				picker.showAll()
 				return nil
+			case 'n', 'N':
+				picker.hideAll()
+				return nil
 			case 'j':
 				return tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)
 			case 'k':
@@ -92,17 +99,14 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 		return event
 	})
 
-	all := tview.NewButton("All (A)").SetSelectedFunc(picker.showAll)
-	apply := tview.NewButton("Apply ↵").SetSelectedFunc(picker.apply)
-	cancel := tview.NewButton("Cancel Esc").SetSelectedFunc(onCancel)
-	buttons := tview.NewFlex().
-		AddItem(nil, 0, 1, false).
-		AddItem(all, 9, 0, false).
-		AddItem(nil, 1, 0, false).
-		AddItem(apply, 9, 0, false).
-		AddItem(nil, 1, 0, false).
-		AddItem(cancel, 12, 0, false).
-		AddItem(nil, 0, 1, false)
+	picker.allButton = tview.NewButton("All (A)").SetSelectedFunc(picker.showAll)
+	picker.noneButton = tview.NewButton("None (N)").SetSelectedFunc(picker.hideAll)
+	picker.applyButton = tview.NewButton("Apply ↵").SetSelectedFunc(picker.apply)
+	picker.cancelButton = tview.NewButton("Cancel Esc").SetSelectedFunc(onCancel)
+	buttons := tview.NewFlex()
+	for _, button := range []*tview.Button{picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton} {
+		buttons.AddItem(button, 0, tview.TaggedStringWidth(button.GetLabel()), false)
+	}
 	picker.panel.Box = tview.NewBox()
 	picker.panel.SetBorder(true).SetBorderColor(app.Styles.PrimaryTextColor).SetBorderPadding(0, 0, 1, 1)
 	picker.panel.
@@ -111,7 +115,7 @@ func NewColumnVisibilityModal(columns, hidden []string, onApply func([]string) e
 		AddItem(picker.status, 1, 0, false).
 		AddItem(buttons, 1, 0, false)
 	picker.AddItem(picker.panel, 0, 1, true)
-	picker.focusable = []tview.Primitive{picker.list, picker.search, all, apply, cancel}
+	picker.focusable = []tview.Primitive{picker.list, picker.search, picker.allButton, picker.noneButton, picker.applyButton, picker.cancelButton}
 	picker.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Key() {
 		case tcell.KeyEscape:
@@ -196,7 +200,7 @@ func (picker *ColumnVisibilityModal) updateStatus() {
 		title += " · " + picker.tableName
 	}
 	picker.panel.SetTitle(tview.Escape(title + " "))
-	picker.status.SetTextColor(app.Styles.TertiaryTextColor).SetText("Space toggle · / find")
+	picker.status.SetTextColor(app.Styles.TertiaryTextColor).SetText("Space toggle · A all · N none")
 }
 
 func (picker *ColumnVisibilityModal) toggle(index int) {
@@ -204,10 +208,6 @@ func (picker *ColumnVisibilityModal) toggle(index int) {
 		return
 	}
 	name := picker.filtered[index]
-	if !picker.hidden[name] && picker.visibleCount() <= 1 {
-		picker.status.SetTextColor(app.Styles.ErrorColor).SetText("Keep at least one column visible")
-		return
-	}
 	if picker.hidden[name] {
 		delete(picker.hidden, name)
 	} else {
@@ -222,6 +222,14 @@ func (picker *ColumnVisibilityModal) showAll() {
 	picker.fillList()
 }
 
+func (picker *ColumnVisibilityModal) hideAll() {
+	for _, name := range picker.columns {
+		picker.hidden[name] = true
+	}
+	picker.list.SetCurrentItem(0)
+	picker.fillList()
+}
+
 func (picker *ColumnVisibilityModal) moveSelection(direction int) {
 	if len(picker.filtered) > 0 {
 		picker.list.SetCurrentItem(max(0, min(picker.list.GetCurrentItem()+direction, len(picker.filtered)-1)))
@@ -229,6 +237,10 @@ func (picker *ColumnVisibilityModal) moveSelection(direction int) {
 }
 
 func (picker *ColumnVisibilityModal) apply() {
+	if len(picker.columns) > 0 && picker.visibleCount() == 0 {
+		picker.status.SetTextColor(app.Styles.ErrorColor).SetText("Keep at least one column visible")
+		return
+	}
 	hidden := make([]string, 0, len(picker.hidden))
 	for _, name := range picker.columns {
 		if picker.hidden[name] {

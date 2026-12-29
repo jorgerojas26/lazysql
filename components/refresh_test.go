@@ -189,7 +189,7 @@ func newRefreshCallTable(driver drivers.Driver) *ResultsTable {
 			indexes:               [][]string{{"index_name"}, {"orders_id"}},
 			foreignKeyColumns:     map[string]bool{},
 			foreignKeyJumpTargets: map[string]foreignKeyJumpTarget{},
-			fkRawCellValues:       map[string]string{},
+			rawCellValues:         map[*tview.TableCell]string{},
 			markedRows:            map[int]bool{},
 			metadataStates:        newMetadataStates(),
 			metadataErrors:        map[MetadataKind]error{},
@@ -230,6 +230,36 @@ func TestRefreshKnownRecordTablesTargetsOnlyChangedTables(t *testing.T) {
 	}
 	if len(table.GetColumns()) != 2 || len(table.GetForeignKeys()) != 2 || len(table.GetIndexes()) != 2 {
 		t.Fatal("known-table Records refresh discarded structural metadata")
+	}
+}
+
+func TestRefreshKnownRecordTablesRefreshesEveryTabOfTheTable(t *testing.T) {
+	home := &Home{TabbedPane: NewTabbedPane(), metadataCache: newMetadataCache()}
+	tables := make([]*ResultsTable, 0, 2)
+	recordDrivers := make([]*refreshCallDriver, 0, 2)
+	for _, reference := range []string{"database.orders", "database.orders#2"} {
+		driver := newRefreshCallDriver()
+		table := newRefreshCallTable(driver)
+		table.Home = home
+		table.Page = tview.NewPages()
+		table.Page.AddPage(pageNameTable, table.Table, true, true)
+		home.TabbedPane.AppendTab("orders", table, reference)
+		tables = append(tables, table)
+		recordDrivers = append(recordDrivers, driver)
+	}
+
+	stopApp := startRefreshApplication(t, tables[1])
+	defer stopApp()
+
+	home.refreshKnownRecordTables([]models.DBDMLChange{{Database: "database", Table: "orders", Type: models.DMLUpdateType}})
+	for i, driver := range recordDrivers {
+		pageCalls := 0
+		for deadline := time.Now().Add(3 * time.Second); pageCalls == 0 && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			pageCalls, _, _, _, _ = driver.pageArgs()
+		}
+		if pageCalls != 1 {
+			t.Errorf("tab %d: %d Records page calls, want 1", i+1, pageCalls)
+		}
 	}
 }
 
@@ -372,7 +402,11 @@ func TestRefreshPreservesUnrelatedPendingMetadata(t *testing.T) {
 	if !table.isForeignKeyColumn("user_id") {
 		t.Fatal("pending Foreign Keys result did not enable Foreign Key Jump")
 	}
-	if table.GetIsLoading() {
+	loading := true
+	App.QueueUpdate(func() {
+		loading = table.GetIsLoading()
+	})
+	if loading {
 		t.Fatal("metadata Refresh left the table loading")
 	}
 	if target, ok := table.getForeignKeyJumpTarget("user_id"); !ok || target.ReferencedTable != "users" || target.ReferencedColumn != "id" {

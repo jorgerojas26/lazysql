@@ -83,6 +83,7 @@ func NewHomePage(connection models.Connection, dbdriver drivers.Driver) *Home {
 		metadataCache:        metadataCache,
 		schemaLoader:         schemaLoader,
 	}
+	tree.onShowERD = home.showERD
 
 	tabbedPane := NewTabbedPane()
 
@@ -218,8 +219,8 @@ func (home *Home) refreshSchemaAfterDDL(database string) {
 	}
 }
 
-// refreshKnownRecordTables refreshes only Records tabs that are named by a
-// committed Records-originated change. Arbitrary editor SQL has no reliable
+// refreshKnownRecordTables refreshes every Records tab of a table that is named
+// by a committed Records-originated change. Arbitrary editor SQL has no reliable
 // table identity and never calls this helper.
 func (home *Home) refreshKnownRecordTables(changes []models.DBDMLChange) {
 	if home == nil || home.TabbedPane == nil {
@@ -237,12 +238,11 @@ func (home *Home) refreshKnownRecordTables(changes []models.DBDMLChange) {
 		}
 		seen[reference] = struct{}{}
 
-		tab := home.TabbedPane.GetTabByReference(reference)
-		if tab == nil {
-			continue
-		}
-		if table, ok := tab.Content.(*ResultsTable); ok {
-			table.RefreshRecords()
+		for tab, i := home.TabbedPane.state.FirstTab, 0; tab != nil && i < home.TabbedPane.state.Length; tab, i = tab.NextTab, i+1 {
+			if table, ok := tab.Content.(*ResultsTable); ok && table.GetDatabaseName() == change.Database && table.GetTableName() == change.Table {
+				table.state.shownRecords = nil // The keys are old until the records arrive
+				table.RefreshRecords()
+			}
 		}
 	}
 }
