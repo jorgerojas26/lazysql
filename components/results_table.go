@@ -3127,7 +3127,7 @@ func (table *ResultsTable) columnHeaderName(col int) string {
 	if name, ok := cell.GetReference().(string); ok {
 		return name
 	}
-	return cell.Text
+	return cellText(cell)
 }
 
 // cellText returns the value shown in a results cell. Cell text is stored
