@@ -1,9 +1,13 @@
 package components
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+
+	"github.com/jorgerojas26/lazysql/app"
 )
 
 type stubTabContent struct{}
@@ -111,13 +115,13 @@ func TestHeaderRightShift(t *testing.T) {
 			names:     []string{"users", "orders", "products", "invoices", "sessions"},
 			current:   "sessions",
 			width:     36,
-			wantShift: 6, // 36 - (10 + 10 + 10)
+			wantShift: 3, // 36 - (11 + 11 + 11)
 		},
 		{
 			name:      "exact fit leaves no shift",
 			names:     []string{"users", "orders", "products", "invoices", "sessions"},
 			current:   "sessions",
-			width:     30,
+			width:     33,
 			wantShift: 0,
 		},
 		{
@@ -199,5 +203,41 @@ func TestCanReuseTabForFilter(t *testing.T) {
 				t.Errorf("canReuseTabForFilter returned %v, expected %v", got, tc.expected)
 			}
 		})
+	}
+}
+
+func TestTabHeaderDimsInactiveTabsWithSeparators(t *testing.T) {
+	screen := tcell.NewSimulationScreen("")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Fini)
+	screen.SetSize(40, 1)
+
+	pane := newTestTabbedPane(t, "jobs", "migrations", "passkeys")
+	pane.HeaderContainer.SetRect(0, 0, 40, 1)
+	pane.HeaderContainer.Draw(screen)
+
+	row := updateScreenRow(screen, 0)
+	wantPrefix := "  jobs · migrations   passkeys "
+	if !strings.HasPrefix(row, wantPrefix) {
+		t.Fatalf("tab row = %q, want prefix %q", row, wantPrefix)
+	}
+	if strings.Count(row, "·") != 1 {
+		t.Fatalf("expected 1 separator (omitted adjacent to active tab), got %q", row)
+	}
+
+	_, _, inactiveStyle, _ := screen.GetContent(2, 0)
+	inactiveFg, _, _ := inactiveStyle.Decompose()
+	if inactiveFg != app.Styles.GraphicsColor {
+		t.Errorf("inactive tab fg = %v, want %v", inactiveFg, app.Styles.GraphicsColor)
+	}
+
+	// Trailing gutter of the active pill should stay unhighlighted so the
+	// pill remains symmetrical.
+	_, _, activeGutterStyle, _ := screen.GetContent(31, 0)
+	_, activeGutterBg, _ := activeGutterStyle.Decompose()
+	if activeGutterBg != app.Styles.PrimitiveBackgroundColor {
+		t.Errorf("active tab gutter bg = %v, want %v", activeGutterBg, app.Styles.PrimitiveBackgroundColor)
 	}
 }

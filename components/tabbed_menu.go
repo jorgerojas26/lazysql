@@ -11,6 +11,30 @@ import (
 
 type Header struct {
 	*tview.TextView
+	showSeparator bool
+}
+
+func (h *Header) Draw(screen tcell.Screen) {
+	x, y, width, height := h.GetRect()
+	if width <= 0 || height <= 0 {
+		return
+	}
+	// Reserve the trailing column as a 1-cell gutter between tabs so the
+	// active pill stays symmetrical and the separator has equal spacing on
+	// both sides.
+	labelWidth := max(width-1, 0)
+	h.TextView.SetRect(x, y, labelWidth, height)
+	h.TextView.Draw(screen)
+	h.TextView.SetRect(x, y, width, height)
+
+	gutterStyle := tcell.StyleDefault.
+		Foreground(app.Styles.GraphicsColor).
+		Background(app.Styles.PrimitiveBackgroundColor)
+	ch := ' '
+	if h.showSeparator {
+		ch = '·'
+	}
+	screen.SetContent(x+width-1, y, ch, nil, gutterStyle)
 }
 
 type TabContent interface {
@@ -114,7 +138,7 @@ func (t *TabbedPane) AppendTab(name string, content TabContent, reference string
 	textView := tview.NewTextView()
 	textView.SetText(name)
 	textView.SetTextAlign(tview.AlignCenter)
-	item := &Header{textView}
+	item := &Header{TextView: textView}
 
 	newTab := &Tab{
 		Content:   content,
@@ -136,7 +160,7 @@ func (t *TabbedPane) AppendTab(name string, content TabContent, reference string
 		t.state.CurrentTab = newTab
 	}
 
-	t.headerWidths = append(t.headerWidths, len(newTab.Name)+2)
+	t.headerWidths = append(t.headerWidths, len(newTab.Name)+3)
 	t.rebuildHeaderStrip()
 
 	t.HighlightTabHeader(newTab)
@@ -449,19 +473,24 @@ func (t *TabbedPane) SetBlur() {
 	t.styleHeaders(t.state.CurrentTab, app.Styles.InverseTextColor)
 }
 
-// styleHeaders paints the selected tab with a solid background and every other
-// tab with plain text. The selected tab keeps its highlight while the pane is
-// blurred so the active table stays identifiable.
-func (t *TabbedPane) styleHeaders(selected *Tab, normalColor tcell.Color) {
+// styleHeaders paints the selected tab with a solid background and dims
+// inactive tabs with centered dot separators between them so the strip stays
+// distinct from the sub-view menu below without adding a border or extra row.
+func (t *TabbedPane) styleHeaders(selected *Tab, _ tcell.Color) {
 	selectedStyle := tcell.StyleDefault.
 		Background(app.Styles.SecondaryTextColor).
 		Foreground(app.Styles.ContrastSecondaryTextColor)
+	inactiveStyle := tcell.StyleDefault.
+		Foreground(app.Styles.GraphicsColor).
+		Background(app.Styles.PrimitiveBackgroundColor)
 
 	for tab := t.state.FirstTab; tab != nil; tab = tab.NextTab {
 		if tab == selected {
+			tab.Header.showSeparator = false
 			tab.Header.SetTextStyle(selectedStyle)
 			continue
 		}
-		tab.Header.SetTextStyle(tcell.StyleDefault.Foreground(normalColor).Background(app.Styles.PrimitiveBackgroundColor))
+		tab.Header.showSeparator = tab.NextTab != nil && tab.NextTab != selected
+		tab.Header.SetTextStyle(inactiveStyle)
 	}
 }
