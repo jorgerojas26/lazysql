@@ -77,6 +77,10 @@ func addPendingChange(changes []models.DBDMLChange, change models.DBDMLChange, o
 		return changes, checkLaterChanges(changes, i)
 	}
 
+	if change.Type == models.DMLUpdateType && value.Type == models.String && value.Value == original {
+		return changes, nil
+	}
+
 	// The first change that takes the key from this row or gives it to another.
 	position := slices.IndexFunc(changes, func(other models.DBDMLChange) bool {
 		return rowHasKey(other, change, false) != rowHasKey(other, change, true)
