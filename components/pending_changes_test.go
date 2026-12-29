@@ -383,3 +383,26 @@ func TestAddInsertedRowsSkipsOtherDatabases(t *testing.T) {
 		t.Errorf("row count %d, first cell %q; want 4 rows with the inserted row at 3", rowCount, firstCell)
 	}
 }
+
+func TestAddInsertedRowsAcceptsNonStringReferences(t *testing.T) {
+	screen := openRecordsScreen(t, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (1, 'Ada')")
+	screen.changes = append(screen.changes, models.DBDMLChange{
+		Type:           models.DMLInsertType,
+		Database:       "main",
+		Table:          "t",
+		PrimaryKeyInfo: []models.PrimaryKeyInfo{{Value: 123}},
+		Values:         []models.CellValue{{Column: "id", Value: "8"}, {Column: "name", Value: "Mine"}},
+	})
+
+	screen.press("1")
+
+	var rowCount int
+	var firstCell string
+	App.QueueUpdate(func() {
+		rowCount = screen.table.GetRowCount()
+		firstCell = screen.table.GetCell(2, 0).Text
+	})
+	if rowCount != 3 || firstCell != "8" {
+		t.Errorf("row count %d, first cell %q; want 3 rows with the inserted row at 2", rowCount, firstCell)
+	}
+}

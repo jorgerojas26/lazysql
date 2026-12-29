@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/jorgerojas26/lazysql/app"
 	"github.com/jorgerojas26/lazysql/drivers"
 	"github.com/jorgerojas26/lazysql/helpers"
 	"github.com/jorgerojas26/lazysql/models"
@@ -148,7 +150,6 @@ func editBinaryCell(t *testing.T, table *ResultsTable, row, col int, text string
 
 func TestBinaryInlineEditRevertsAfterText(t *testing.T) {
 	table := newBinaryEditingTable(t)
-	table.state.columns[2][1] = "text"
 	editBinaryCell(t, table, 1, 1, "plain text")
 	if got := table.getRawCellValue(1, 1); got != "plain text" {
 		t.Fatalf("raw text edit = %q", got)
@@ -160,6 +161,105 @@ func TestBinaryInlineEditRevertsAfterText(t *testing.T) {
 	if got := table.getRawCellValue(1, 1); got != "\x00\x01\xff" {
 		t.Fatalf("raw reverted value = %q", got)
 	}
+}
+
+func TestTextCellBinaryMarkClearsAfterTextEdit(t *testing.T) {
+	table := newBinaryEditingTable(t)
+	table.state.columns[2][1] = "text"
+	table.state.records[1][1] = "\x00\x01"
+	table.state.shownRecords[1][1] = "\x00\x01"
+	table.showRows(table.state.records, table.state.records)
+	if got := cellText(table.GetCell(1, 1)); got != "0x0001" {
+		t.Fatalf("binary text display = %q", got)
+	}
+	editBinaryCell(t, table, 1, 1, "plain text")
+	editBinaryCell(t, table, 1, 1, "0x41")
+	if got := table.getRawCellValue(1, 1); got != "0x41" {
+		t.Fatalf("hex typed after text edit = %q, want literal text", got)
+	}
+}
+
+func TestBinaryColumnTypesFromOtherDrivers(t *testing.T) {
+	for _, columnType := range []string{"bytea", "FixedString(16)"} {
+		t.Run(columnType, func(t *testing.T) {
+			table := newBinaryEditingTable(t)
+			table.state.columns[2][1] = columnType
+			table.state.records[1][1] = "AB"
+			table.state.shownRecords[1][1] = "AB"
+			table.showRows(table.state.records, table.state.records)
+			if got := cellText(table.GetCell(1, 1)); got != "0x4142" {
+				t.Fatalf("display = %q", got)
+			}
+			editBinaryCell(t, table, 1, 1, "0x4344")
+			if got := table.getRawCellValue(1, 1); got != "CD" {
+				t.Fatalf("raw = %q", got)
+			}
+			changes := *table.state.listOfDBChanges
+			if len(changes) != 1 || changes[0].Values[0].Value != "CD" {
+				t.Fatalf("changes = %+v", changes)
+			}
+		})
+	}
+}
+
+func TestHexNoOpEditsKeepNoPendingChange(t *testing.T) {
+	t.Run("inline", func(t *testing.T) {
+		table := newBinaryEditingTable(t)
+		editBinaryCell(t, table, 1, 1, "0x0001ff")
+		if got := len(*table.state.listOfDBChanges); got != 0 {
+			t.Fatalf("hex edit to the original bytes created %d pending changes", got)
+		}
+		if got := cellText(table.GetCell(1, 1)); got != "0x0001ff" {
+			t.Fatalf("display = %q, want the typed hex", got)
+		}
+		if table.GetCell(1, 1).BackgroundColor == app.Styles.TableChangeColor {
+			t.Fatal("unchanged cell must not be marked as modified")
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		table := newBinaryEditingTable(t)
+		table.state.records[1][1] = ""
+		table.state.shownRecords[1][1] = ""
+		table.showRows(table.state.records, table.state.records)
+		editBinaryCell(t, table, 1, 1, "0X")
+		if got := len(*table.state.listOfDBChanges); got != 0 {
+			t.Fatalf("empty hex edit created %d pending changes", got)
+		}
+	})
+	t.Run("sidebar", func(t *testing.T) {
+		table := newBinaryEditingTable(t)
+		stop := startRefreshApplication(t, table)
+		t.Cleanup(stop)
+		table.Sidebar = NewSidebar(drivers.DriverMySQL, false)
+		table.Sidebar.editedRow = func() (int, error) { return 1, nil }
+		events := make(chan models.StateChange, 1)
+		go table.subscribeToSidebarChanges(events)
+		App.QueueUpdate(func() {
+			events <- models.StateChange{
+				Key:   eventSidebarCommitEditing,
+				Value: models.SidebarEditingCommitParams{ColumnName: "token", Type: models.String, NewValue: "0x0001ff"},
+			}
+		})
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			var shown string
+			App.QueueUpdate(func() { shown = cellText(table.GetCell(1, 1)) })
+			if shown == "0x0001ff" {
+				break
+			}
+		}
+		var changes int
+		var shown string
+		App.QueueUpdate(func() {
+			changes = len(*table.state.listOfDBChanges)
+			shown = cellText(table.GetCell(1, 1))
+		})
+		if changes != 0 {
+			t.Fatalf("sidebar hex no-op created %d pending changes", changes)
+		}
+		if shown != "0x0001ff" {
+			t.Fatalf("display = %q, want the typed hex", shown)
+		}
+	})
 }
 
 func TestBinarySpecialValuesReplaceCachedBytes(t *testing.T) {
@@ -370,5 +470,44 @@ func TestRejectedBinaryEditLeavesRawAndDisplayUnchanged(t *testing.T) {
 	}
 	if table.GetCell(1, 1).Text != before || table.getRawCellValue(1, 1) != "\x00\x01\xff" {
 		t.Fatal("rejected edit changed display or cached raw bytes")
+	}
+}
+
+func TestBinaryEditsUseShownRecords(t *testing.T) {
+	table := newBinaryEditingTable(t)
+	table.state.records = append(table.state.records, []string{"second", "\x00\x02", "note"})
+	table.state.shownRecords = table.state.records
+	table.showRows(table.state.records, table.state.records)
+	editBinaryCell(t, table, 1, 1, "0xCAFE")
+	editBinaryCell(t, table, 2, 1, "0xBEEF")
+	changes := *table.state.listOfDBChanges
+	if len(changes) != 2 {
+		t.Fatalf("expected two pending changes, got %+v", changes)
+	}
+	if changes[0].PrimaryKeyInfo[0].Value != binaryID || changes[1].PrimaryKeyInfo[0].Value != "second" {
+		t.Fatalf("primary keys must come from shownRecords: %+v", changes)
+	}
+	if changes[0].Values[0].Column != "token" || changes[0].Values[0].Value != "\xca\xfe" {
+		t.Fatalf("first change = %+v", changes[0])
+	}
+	editBinaryCell(t, table, 1, 1, "0x0001FF")
+	if len(*table.state.listOfDBChanges) != 1 {
+		t.Fatalf("reverting to the shown record must drop the change: %+v", *table.state.listOfDBChanges)
+	}
+}
+
+func TestRemovedRowsDropRawCellValues(t *testing.T) {
+	table := newBinaryEditingTable(t)
+	table.state.records = append(table.state.records, []string{"second", "\x00\x02", "note"})
+	table.state.shownRecords = table.state.records
+	table.showRows(table.state.records, table.state.records)
+	removed := table.GetCell(2, 1)
+	table.RemoveRow(2)
+	if _, ok := table.state.rawCellValues[removed]; ok {
+		t.Fatal("removed row kept its raw cell value")
+	}
+	table.Clear()
+	if len(table.state.rawCellValues) != 0 {
+		t.Fatalf("cleared table kept %d raw cell values", len(table.state.rawCellValues))
 	}
 }
