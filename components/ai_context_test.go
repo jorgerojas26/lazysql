@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jorgerojas26/lazysql/drivers"
-	"github.com/jorgerojas26/lazysql/internal/ai"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jorgerojas26/lazysql/drivers"
+	"github.com/jorgerojas26/lazysql/internal/ai"
 )
 
 type aiSchemaDriver struct {
@@ -34,7 +35,7 @@ func (driver *aiSchemaDriver) GetProvider() string { return "postgres" }
 func (driver *aiSchemaDriver) GetTables(context.Context, string) (map[string][]string, error) {
 	return map[string][]string{"public": {"orders", "customers", "items"}, "private": {"secrets"}}, nil
 }
-func (driver *aiSchemaDriver) GetTableColumns(_ context.Context, _, table string) ([][]string, error) {
+func (driver *aiSchemaDriver) GetTableColumns(_ context.Context, _, _ string) ([][]string, error) {
 	driver.columnCalls.Add(1)
 	if driver.metadataError {
 		return nil, errors.New("private connection string")
@@ -278,7 +279,7 @@ func TestAIDiscoveryFindsUsersOutsideStartingDatabase(t *testing.T) {
 	driver := &aiMultiDatabaseDriver{}
 	metadata := &aiSchemaTools{loader: newSchemaLoader(driver, newMetadataCache()), database: "acl"}
 	round := 0
-	client := aiDiscoveryFunc(func(_ context.Context, instructions string, messages []ai.Message, tools []ai.Tool) (ai.Turn, error) {
+	client := aiDiscoveryFunc(func(_ context.Context, _ string, messages []ai.Message, _ []ai.Tool) (ai.Turn, error) {
 		round++
 		var name, args string
 		switch round {
@@ -415,19 +416,19 @@ func (driver *aiConcurrentDriver) GetTableColumns(ctx context.Context, database,
 	}
 	return driver.aiSchemaDriver.GetTableColumns(ctx, database, table)
 }
-func (driver *aiConcurrentDriver) GetPrimaryKeyColumnNames(ctx context.Context, database, table string) ([]string, error) {
+func (driver *aiConcurrentDriver) GetPrimaryKeyColumnNames(ctx context.Context, _, _ string) ([]string, error) {
 	if err := driver.load(ctx); err != nil {
 		return nil, err
 	}
 	return []string{"id"}, nil
 }
-func (driver *aiConcurrentDriver) GetForeignKeys(ctx context.Context, database, table string) ([][]string, error) {
+func (driver *aiConcurrentDriver) GetForeignKeys(ctx context.Context, _, _ string) ([][]string, error) {
 	if err := driver.load(ctx); err != nil {
 		return nil, err
 	}
 	return nil, nil
 }
-func (driver *aiConcurrentDriver) GetReferencingTables(ctx context.Context, database, table string) ([][]string, error) {
+func (driver *aiConcurrentDriver) GetReferencingTables(ctx context.Context, _, _ string) ([][]string, error) {
 	if err := driver.load(ctx); err != nil {
 		return nil, err
 	}

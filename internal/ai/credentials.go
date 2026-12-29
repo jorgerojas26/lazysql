@@ -52,7 +52,7 @@ func SaveOpenCodeKey(key string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("credential directory must be a real private directory")
 	}
-	if err := os.Chmod(directory, 0700); err != nil {
+	if err := os.Chmod(directory, 0700); err != nil { //nolint:gosec // the private credential directory needs the owner execute bit
 		return errors.New("cannot secure credential directory")
 	}
 	file, err := os.CreateTemp(directory, ".opencode-go-*")
@@ -61,11 +61,11 @@ func SaveOpenCodeKey(key string) error {
 	}
 	defer os.Remove(file.Name())
 	if _, err := file.WriteString(key); err != nil {
-		file.Close()
+		_ = file.Close()
 		return errors.New("cannot write subscription credential")
 	}
 	if err := file.Sync(); err != nil {
-		file.Close()
+		_ = file.Close()
 		return errors.New("cannot save subscription credential")
 	}
 	if err := file.Close(); err != nil {

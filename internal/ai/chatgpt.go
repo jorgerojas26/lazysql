@@ -53,7 +53,7 @@ func (service *chatGPTService) request(ctx context.Context, method, path string,
 		return nil, errors.New("cannot reach ChatGPT; check your connection and retry")
 	}
 	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		data, _ := io.ReadAll(io.LimitReader(response.Body, 64*1024))
 		failure := oauthRequestError(response.StatusCode, data).(*chatGPTError)
 		id := response.Header.Get("x-request-id")
@@ -70,7 +70,7 @@ func (service *chatGPTService) models(ctx context.Context) ([]Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024+1))
 	if err != nil || len(data) > 1024*1024 {
 		return nil, errors.New("invalid ChatGPT model catalog")
@@ -143,7 +143,7 @@ func (client *chatGPTClient) StreamStep(ctx context.Context, instructions string
 	if err != nil {
 		return Turn{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	turn, err := readResponsesStream(response.Body, "ChatGPT", delta)
 	if ctx.Err() != nil {
 		return Turn{}, ctx.Err()

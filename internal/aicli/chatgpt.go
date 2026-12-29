@@ -29,7 +29,7 @@ func openChatGPTBrowser(parent context.Context, address string) error {
 		name = "rundll32"
 		args = []string{"url.dll,FileProtocolHandler", address}
 	}
-	command := exec.CommandContext(ctx, name, args...)
+	command := exec.CommandContext(ctx, name, args...) //nolint:gosec // the browser launcher and its URL are fixed by the login flow
 	command.Stdout = io.Discard
 	command.Stderr = io.Discard
 	command.WaitDelay = time.Second

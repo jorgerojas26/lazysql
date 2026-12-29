@@ -22,9 +22,9 @@ func TestGoModelCatalogIncludesEveryLiveModelAndItsProtocol(t *testing.T) {
 			t.Error("missing client identification")
 		}
 		if request.URL.Path == "/models" {
-			io.WriteString(writer, models)
+			_, _ = io.WriteString(writer, models)
 		} else {
-			io.WriteString(writer, metadata)
+			_, _ = io.WriteString(writer, metadata)
 		}
 	}))
 	defer server.Close()
@@ -61,9 +61,9 @@ func TestGoModelCatalogFailsClearlyInsteadOfUsingAnIncompleteList(t *testing.T) 
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if request.URL.Path == "/models" {
-				io.WriteString(writer, test.models)
+				_, _ = io.WriteString(writer, test.models)
 			} else {
-				io.WriteString(writer, test.metadata)
+				_, _ = io.WriteString(writer, test.metadata)
 			}
 		}))
 		_, err := fetchOpenCodeModels(context.Background(), server.Client(), server.URL+"/models", server.URL+"/metadata")

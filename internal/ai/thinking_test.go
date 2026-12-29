@@ -110,7 +110,7 @@ func TestChatGPTCatalogAdvertisesThinkingAndClientSendsSelection(t *testing.T) {
 			t.Error("model catalog/request did not use the saved account")
 		}
 		if request.URL.Path == "/models" {
-			io.WriteString(writer, `{"models":[{"slug":"account-model","display_name":"Account Model","visibility":"list","context_window":400000,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"hidden","visibility":"hidden"}]}`)
+			_, _ = io.WriteString(writer, `{"models":[{"slug":"account-model","display_name":"Account Model","visibility":"list","context_window":400000,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"hidden","visibility":"hidden"}]}`)
 			return
 		}
 		var body struct {

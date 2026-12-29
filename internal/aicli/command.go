@@ -18,7 +18,7 @@ import (
 const consoleURL = "https://opencode.ai/console"
 const defaultGoModel = "glm-5.3-flash"
 
-var errCancelled = errors.New("cancelled")
+var errCancelled = errors.New("canceled")
 
 type interaction interface {
 	Provider(string) (string, error)
@@ -44,7 +44,7 @@ type command struct {
 }
 
 func Run(ctx context.Context, args []string, configFile string, out io.Writer) error {
-	usage := "Usage: lazysql ai <login|logout> [--config path]"
+	usage := "usage: lazysql ai <login|logout> [--config path]"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -100,7 +100,7 @@ func (flow *command) run(ctx context.Context, action string) error {
 			return nil
 		}
 		if errors.Is(err, errCancelled) || ctx.Err() != nil {
-			fmt.Fprintln(flow.out, "Cancelled.")
+			fmt.Fprintln(flow.out, "Canceled.")
 			return nil
 		}
 		retry, recoveryError := flow.ui.Recover(err.Error())
@@ -259,7 +259,7 @@ func (flow *command) logout(ctx context.Context, provider string) error {
 		return err
 	}
 	if !confirmed {
-		fmt.Fprintln(flow.out, "Logout cancelled. Credentials are unchanged.")
+		fmt.Fprintln(flow.out, "Logout canceled. Credentials are unchanged.")
 		return nil
 	}
 	switch provider {

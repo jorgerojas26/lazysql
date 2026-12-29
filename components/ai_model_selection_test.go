@@ -226,7 +226,7 @@ func TestAIModelCatalogLoadsWithoutBlockingAndIsCached(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	var calls atomic.Int32
-	session.modelLoader = func(ctx context.Context, config models.AIConfig) ([]ai.Model, error) {
+	session.modelLoader = func(ctx context.Context, _ models.AIConfig) ([]ai.Model, error) {
 		calls.Add(1)
 		select {
 		case <-ctx.Done():

@@ -258,8 +258,8 @@ func readOpenCodeStream(reader io.Reader, format string, delta func(string)) (Tu
 					if json.Unmarshal(parts[len(parts)-1], &previous) == nil && previous["text"] != nil && len(previous) <= 2 && (len(previous) == 1 || previous["thought"] != nil) {
 						var oldText string
 						var oldThought bool
-						json.Unmarshal(previous["text"], &oldText)
-						json.Unmarshal(previous["thought"], &oldThought)
+						_ = json.Unmarshal(previous["text"], &oldText)
+						_ = json.Unmarshal(previous["thought"], &oldThought)
 						if oldThought == part.Thought && len(oldText)+len(part.Text) <= MaxResponseBytes {
 							previous["text"], _ = json.Marshal(oldText + part.Text)
 							parts[len(parts)-1], _ = json.Marshal(previous)

@@ -166,8 +166,8 @@ func textDialog(title, message, value string, secret bool, submit func(string) e
 
 func (ui *terminalUI) run(build func(func(), *tview.Application) tview.Primitive) error {
 	application := tview.NewApplication().EnableMouse(true).EnablePaste(true)
-	cancelled := true
-	root := build(func() { cancelled = false; application.Stop() }, application)
+	canceled := true
+	root := build(func() { canceled = false; application.Stop() }, application)
 	application.SetRoot(root, true)
 	application.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyCtrlC {
@@ -191,7 +191,7 @@ func (ui *terminalUI) run(build func(func(), *tview.Application) tview.Primitive
 	if ui.ctx.Err() != nil {
 		return ui.ctx.Err()
 	}
-	if cancelled {
+	if canceled {
 		return errCancelled
 	}
 	return nil

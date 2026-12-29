@@ -93,11 +93,11 @@ func writeChatGPTStore(path string, store chatGPTStore) error {
 	}
 	defer os.Remove(file.Name())
 	if _, err := file.Write(data); err != nil {
-		file.Close()
+		_ = file.Close()
 		return errors.New("cannot write ChatGPT credentials")
 	}
 	if err := file.Sync(); err != nil {
-		file.Close()
+		_ = file.Close()
 		return errors.New("cannot save ChatGPT credentials")
 	}
 	if err := file.Close(); err != nil {
@@ -125,7 +125,7 @@ func withChatGPTStore(ctx context.Context, path string, update func(*chatGPTStor
 		}
 		return errors.New("cannot lock ChatGPT credentials")
 	}
-	defer lock.Close()
+	defer func() { _ = lock.Close() }()
 	store, err := readChatGPTStore(path)
 	if err != nil {
 		return err

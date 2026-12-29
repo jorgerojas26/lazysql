@@ -54,7 +54,7 @@ func TestGoProtocolsUseCorrectRequestAndResponseFormats(t *testing.T) {
 						t.Error("invalid Gemini request")
 					}
 				}
-				io.WriteString(writer, test.response)
+				_, _ = io.WriteString(writer, test.response)
 			}))
 			defer server.Close()
 			client := &openCodeClient{format: test.format, model: "model", key: "subscription-key", session: "session", endpoint: server.URL, http: server.Client()}

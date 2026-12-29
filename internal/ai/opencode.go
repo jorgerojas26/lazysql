@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/jorgerojas26/lazysql/models"
 )
 
@@ -88,7 +89,7 @@ func (client *openCodeClient) StreamStep(ctx context.Context, instructions strin
 	if err != nil {
 		return Turn{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var turn Turn
 	if strings.Contains(response.Header.Get("Content-Type"), "application/json") {
 		data, readErr := io.ReadAll(io.LimitReader(response.Body, MaxResponseBytes*2+1))
@@ -115,7 +116,7 @@ func (client *openCodeClient) send(ctx context.Context, payload map[string]any) 
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, MaxResponseBytes*2+1))
 	if err != nil {
 		return nil, errors.New("could not read OpenCode Go response")
@@ -162,7 +163,7 @@ func (client *openCodeClient) post(ctx context.Context, payload map[string]any, 
 	if response.StatusCode == http.StatusOK {
 		return response, nil
 	}
-	response.Body.Close()
+	_ = response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil, errors.New("OpenCode Go authentication failed; check your subscription API key")

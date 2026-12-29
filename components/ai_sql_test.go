@@ -22,7 +22,7 @@ import (
 
 type aiCompletionFunc func(context.Context, string) (string, error)
 
-func (complete aiCompletionFunc) Step(ctx context.Context, instructions string, messages []ai.Message, tools []ai.Tool) (ai.Turn, error) {
+func (complete aiCompletionFunc) Step(ctx context.Context, instructions string, messages []ai.Message, _ []ai.Tool) (ai.Turn, error) {
 	if len(messages) == 1 {
 		return ai.Turn{Calls: []ai.ToolCall{{ID: "list", Name: "list_tables", Arguments: json.RawMessage(`{}`)}}}, nil
 	}

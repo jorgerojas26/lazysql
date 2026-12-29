@@ -109,7 +109,7 @@ func TestOpenCodeCredentialsRejectSymlinksAndInsecureFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	path, _ := OpenCodeCredentialPath()
-	if err := os.Chmod(path, 0644); err != nil {
+	if err := os.Chmod(path, 0644); err != nil { //nolint:gosec // fixture makes the file group-readable to verify rejection
 		t.Fatal(err)
 	}
 	if _, err := LoadOpenCodeKey(); err == nil {

@@ -123,7 +123,7 @@ func (session *aiSession) buildUI() {
 	session.input.SetBorder(true).SetTitle(" Message ").SetBorderPadding(0, 0, 1, 1)
 	session.transcript = tview.NewTextView().SetWrap(true).SetWordWrap(true).SetScrollable(true).SetDynamicColors(true).SetRegions(true)
 	session.transcript.SetBorderPadding(0, 0, 1, 1)
-	session.transcript.SetHighlightedFunc(func(added, removed, remaining []string) {
+	session.transcript.SetHighlightedFunc(func(added, _, _ []string) {
 		if len(added) == 0 {
 			return
 		}

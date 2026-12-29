@@ -60,10 +60,10 @@ func availableModels(ctx context.Context, status map[string]ProviderStatus, load
 		return strings.ToLower(catalog[i].Name) < strings.ToLower(catalog[j].Name)
 	})
 	if len(unavailable) > 0 {
-		return catalog, errors.New("Could not load " + strings.Join(unavailable, ", ") + ". Ctrl+R to retry.")
+		return catalog, errors.New("could not load " + strings.Join(unavailable, ", ") + "; Ctrl+R to retry")
 	}
 	if len(catalog) == 0 {
-		return nil, errors.New("No signed-in models available. Run lazysql ai login, then Ctrl+R to retry.")
+		return nil, errors.New("no signed-in models available; run lazysql ai login, then Ctrl+R to retry")
 	}
 	return catalog, nil
 }

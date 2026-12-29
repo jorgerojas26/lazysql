@@ -65,11 +65,11 @@ func TestNativeChatGPTHTTPFailuresAreSanitizedAndNeverChangeBilling(t *testing.T
 		{503, `{"error":{"code":"subscription_sharing_usage_unavailable"}}`},
 	} {
 		calls := 0
-		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			calls++
 			writer.Header().Set("x-request-id", "request-fixture")
 			writer.WriteHeader(test.status)
-			io.WriteString(writer, test.body)
+			_, _ = io.WriteString(writer, test.body)
 		}))
 		fixture.service.api = server.URL
 		_, err := (&chatGPTClient{model: "model", service: fixture.service}).Step(context.Background(), discoveryInstructions, []Message{{Role: "user", Text: "private prompt"}}, metadataTools())
@@ -96,7 +96,7 @@ func TestNativeChatGPTModelAndInferenceUseOnlySavedOAuthCredentials(t *testing.T
 		if request.Header.Get("Authorization") != "Bearer access-one" {
 			t.Error("request did not use saved OAuth access token")
 		}
-		io.WriteString(writer, `{"models":[{"slug":"account-model","display_name":"Account Model","visibility":"list"}]}`)
+		_, _ = io.WriteString(writer, `{"models":[{"slug":"account-model","display_name":"Account Model","visibility":"list"}]}`)
 	}))
 	defer server.Close()
 	fixture.service.api = server.URL

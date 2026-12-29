@@ -34,7 +34,7 @@ func TestNativeToolProtocolsRoundTripDiscoveryAndPreserveReplay(t *testing.T) {
 					t.Error("wrong tool allowlist")
 				}
 				if calls == 1 {
-					io.WriteString(w, test.reply)
+					_, _ = io.WriteString(w, test.reply)
 					return
 				}
 				if !strings.Contains(string(data), test.marker) || !strings.Contains(string(data), "public.orders") {
@@ -121,7 +121,7 @@ func TestChatGPTNativeDiscoveryUsesStreamingToolProtocolAndSavedCredentials(t *t
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls == 1 {
-			io.WriteString(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","encrypted_content":"keep-me","summary":[]}}
+			_, _ = io.WriteString(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","encrypted_content":"keep-me","summary":[]}}
 
 data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"call1","name":"list_tables","arguments":"{}"}}
 

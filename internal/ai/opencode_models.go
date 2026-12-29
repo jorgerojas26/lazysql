@@ -32,7 +32,7 @@ func fetchCatalog(ctx context.Context, client *http.Client, address string, limi
 		}
 		return nil, errors.New("cannot load OpenCode Go model catalog; check your connection and retry login")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return nil, errors.New("model catalog is unavailable; retry login later")
 	}

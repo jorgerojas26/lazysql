@@ -219,7 +219,7 @@ func TestOpenCodeChatCompletionsStreamingUsage(t *testing.T) {
 				if withUsage {
 					writeSSE(w, map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 12, "completion_tokens": 7, "prompt_tokens_details": map[string]any{"cached_tokens": 2}}})
 				}
-				fmt.Fprint(w, "data: [DONE]\n\n")
+				_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 			}))
 			defer server.Close()
 			client := &openCodeClient{model: "model", format: "chat-completions", key: "key", endpoint: server.URL, http: server.Client()}

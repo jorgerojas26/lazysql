@@ -281,7 +281,7 @@ func TestCancelledSetupKeepsAuthenticationButNotPartialConfig(t *testing.T) {
 		t.Fatal("completed authentication should be retained")
 	}
 	if _, err := os.Stat(flow.configFile); !os.IsNotExist(err) {
-		t.Fatal("cancelled setup wrote partial configuration")
+		t.Fatal("canceled setup wrote partial configuration")
 	}
 }
 

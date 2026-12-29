@@ -36,7 +36,7 @@ func TestOpenCodeGoRequestAndSession(t *testing.T) {
 		if tools, ok := body["tools"].([]any); !ok || len(tools) != len(metadataTools()) {
 			t.Error("missing metadata tools")
 		}
-		io.WriteString(writer, `{"choices":[{"message":{"content":"[\"orders\"]"},"finish_reason":"stop"}]}`)
+		_, _ = io.WriteString(writer, `{"choices":[{"message":{"content":"[\"orders\"]"},"finish_reason":"stop"}]}`)
 	}))
 	defer server.Close()
 	t.Setenv("OPENCODE_API_KEY", "subscription-key")
@@ -59,10 +59,10 @@ func TestOpenCodeFailureDoesNotLeakResponseOrRetryBilling(t *testing.T) {
 	for _, code := range []int{401, 403, 402, 429, 500} {
 		t.Run(http.StatusText(code), func(t *testing.T) {
 			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 				calls++
 				writer.WriteHeader(code)
-				io.WriteString(writer, "private schema and secret API key")
+				_, _ = io.WriteString(writer, "private schema and secret API key")
 			}))
 			defer server.Close()
 			client := &openCodeClient{endpoint: server.URL, http: server.Client()}
@@ -78,7 +78,7 @@ func TestOpenCodeCancellationAndTruncation(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/truncated" {
-			io.WriteString(writer, `{"choices":[{"message":{"content":"incomplete"},"finish_reason":"length"}]}`)
+			_, _ = io.WriteString(writer, `{"choices":[{"message":{"content":"incomplete"},"finish_reason":"length"}]}`)
 			return
 		}
 		select {

@@ -129,7 +129,7 @@ func callbackHandler(state, clientID string, result chan<- oauthCallback) http.H
 			http.Error(writer, "Sign-in could not complete. Return to LazySQL.", http.StatusBadRequest)
 			return
 		}
-		io.WriteString(writer, "You can return to LazySQL to finish signing in.")
+		_, _ = io.WriteString(writer, "You can return to LazySQL to finish signing in.")
 	})
 }
 
@@ -158,7 +158,7 @@ func (service *chatGPTService) tokenRequest(ctx context.Context, endpoint string
 		}
 		return tokens, errors.New("cannot connect to ChatGPT authorization; retry later")
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(response.Body, 128*1024+1))
 	if err != nil || len(data) > 128*1024 {
 		return tokens, errors.New("invalid ChatGPT authorization response")
@@ -275,8 +275,8 @@ func (service *chatGPTService) loginAttempt(ctx context.Context, store chatGPTSt
 	redirect := "http://" + listener.Addr().String() + "/auth/callback"
 	result := make(chan oauthCallback, 1)
 	server := &http.Server{Handler: callbackHandler(state, clientID, result), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 16 * 1024}
-	defer server.Close()
-	go server.Serve(listener)
+	defer func() { _ = server.Close() }()
+	go func() { _ = server.Serve(listener) }()
 	authorize, _ := url.Parse(discovery.Authorization)
 	params := url.Values{"client_id": {"dynamic_agent_client"}, "agent_name_hint": {"LazySQL"}, "ext_agent_host_id": {store.HostID}, "response_type": {"code"}, "redirect_uri": {redirect}, "scope": {chatGPTScopes}, "resource": {chatGPTResource}, "state": {state}, "nonce": {nonce}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}}
 	if clientID != "" {
@@ -341,7 +341,7 @@ func (service *chatGPTService) loginAttempt(ctx context.Context, store chatGPTSt
 		return false, err
 	}
 	if !hasChatGPTPlan(account) {
-		return false, errors.New("Signed in, but ChatGPT plan use was not authorized. Run login again to grant plan access, or choose another provider. AI remains unchanged.")
+		return false, errors.New("signed in, but ChatGPT plan use was not authorized; run login again to grant plan access, or choose another provider; AI remains unchanged")
 	}
 	return welcome, nil
 }

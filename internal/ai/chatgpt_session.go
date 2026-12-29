@@ -235,8 +235,8 @@ func (service *chatGPTService) logout(parent context.Context) error {
 					request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 					response, err := service.http.Do(request)
 					if err == nil {
-						io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-						response.Body.Close()
+						_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+						_ = response.Body.Close()
 						if response.StatusCode == http.StatusOK {
 							revoked = true
 							break
@@ -263,7 +263,7 @@ func (service *chatGPTService) logout(parent context.Context) error {
 		return err
 	}
 	if unconfirmed {
-		return errors.New("Signed out locally. Remote revocation was not confirmed; disconnect LazySQL in ChatGPT Settings to end remote access. Other apps are unchanged.")
+		return errors.New("signed out locally; remote revocation was not confirmed; disconnect LazySQL in ChatGPT Settings to end remote access; other apps are unchanged")
 	}
 	return nil
 }

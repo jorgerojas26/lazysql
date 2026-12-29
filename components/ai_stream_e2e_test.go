@@ -67,7 +67,7 @@ func TestAIChatStreamingEndToEnd(t *testing.T) {
 	if err := driver.Connect(context.Background(), filepath.Join(t.TempDir(), "app")); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { driver.Connection.Close() })
+	t.Cleanup(func() { _ = driver.Connection.Close() })
 	if _, err := driver.Connection.ExecContext(context.Background(), "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, created_at TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0)"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,14 @@ func TestAIChatStreamingEndToEnd(t *testing.T) {
 		writer.Header().Set("Content-Type", "text/event-stream")
 		event := func(value any) { data, _ := json.Marshal(value); fmt.Fprintf(writer, "data: %s\n\n", data) }
 		if number <= 3 {
-			names := []string{"list_databases", "list_tables", "describe_tables"}
-			args := []string{`{}`, `{"database":"app"}`, `{"database":"app","names":["users"]}`}
-			event(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": map[string]any{"type": "function_call", "id": fmt.Sprintf("fc%d", number), "call_id": fmt.Sprintf("call%d", number), "name": names[number-1], "arguments": args[number-1]}})
+			name, args := "list_databases", `{}`
+			switch number {
+			case 2:
+				name, args = "list_tables", `{"database":"app"}`
+			case 3:
+				name, args = "describe_tables", `{"database":"app","names":["users"]}`
+			}
+			event(map[string]any{"type": "response.output_item.done", "output_index": 0, "item": map[string]any{"type": "function_call", "id": fmt.Sprintf("fc%d", number), "call_id": fmt.Sprintf("call%d", number), "name": name, "arguments": args}})
 			event(map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed", "usage": map[string]any{"input_tokens": 100 * number, "output_tokens": 5, "input_tokens_details": map[string]int{"cached_tokens": 20}}}})
 			return
 		}

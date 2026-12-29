@@ -17,7 +17,7 @@ import (
 func attachAIChatHome(session *aiSession) *Home {
 	tree := &Tree{TreeView: tview.NewTreeView().SetRoot(tview.NewTreeNode("database")), DBDriver: session.table.DBDriver, state: &TreeState{selectedDatabase: session.database}}
 	home := &Home{Flex: tview.NewFlex(), Tree: tree, TabbedPane: NewTabbedPane(), DBDriver: session.table.DBDriver, aiChat: session}
-	home.Flex.AddItem(home.TabbedPane.Pages, 0, 1, true)
+	home.AddItem(home.TabbedPane.Pages, 0, 1, true)
 	session.owner = home
 	session.table.Home = home
 	session.table.Wrapper = tview.NewFlex().AddItem(session.table.Editor, 0, 1, true)

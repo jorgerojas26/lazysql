@@ -102,14 +102,14 @@ func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.
 	writer.Header().Set("Content-Type", "application/json")
 	switch request.URL.Path {
 	case "/.well-known/openid-configuration":
-		json.NewEncoder(writer).Encode(map[string]any{"issuer": fixture.issuer, "authorization_endpoint": fixture.server.URL + "/authorize", "token_endpoint": fixture.server.URL + "/token", "revocation_endpoint": fixture.server.URL + "/revoke", "jwks_uri": fixture.server.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		_ = json.NewEncoder(writer).Encode(map[string]any{"issuer": fixture.issuer, "authorization_endpoint": fixture.server.URL + "/authorize", "token_endpoint": fixture.server.URL + "/token", "revocation_endpoint": fixture.server.URL + "/revoke", "jwks_uri": fixture.server.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	case "/jwks":
-		json.NewEncoder(writer).Encode(map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": "fixture-key", "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(fixture.key.N.Bytes()), "e": "AQAB"}}})
+		_ = json.NewEncoder(writer).Encode(map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": "fixture-key", "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(fixture.key.N.Bytes()), "e": "AQAB"}}})
 	case "/token":
-		request.ParseForm()
+		_ = request.ParseForm()
 		if request.Form.Get("client_id") != fixture.clientID || request.Form.Get("resource") != chatGPTResource || request.Form.Get("client_secret") != "" {
-			writer.WriteHeader(400)
-			io.WriteString(writer, `{"error":"invalid_client"}`)
+			writer.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(writer, `{"error":"invalid_client"}`)
 			return
 		}
 		scope := fixture.scope
@@ -117,11 +117,11 @@ func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.
 			fixture.refreshes.Add(1)
 			if fixture.refreshStatus != 0 {
 				writer.WriteHeader(fixture.refreshStatus)
-				json.NewEncoder(writer).Encode(map[string]string{"error": fixture.refreshCode})
+				_ = json.NewEncoder(writer).Encode(map[string]string{"error": fixture.refreshCode})
 				return
 			}
 			if request.Form.Get("refresh_token") != "refresh-one" || request.Form.Has("scope") {
-				writer.WriteHeader(400)
+				writer.WriteHeader(http.StatusBadRequest)
 				return
 			}
 			if fixture.tokenScope != "" {
@@ -143,13 +143,13 @@ func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.
 			if fixture.refreshIDToken != "" {
 				response["id_token"] = fixture.refreshIDToken
 			}
-			json.NewEncoder(writer).Encode(response)
+			_ = json.NewEncoder(writer).Encode(response)
 			return
 		}
 		hash := sha256.Sum256([]byte(request.Form.Get("code_verifier")))
 		if request.Form.Get("grant_type") != "authorization_code" || request.Form.Get("code") != "single-use-code" || request.Form.Get("redirect_uri") != fixture.redirect || base64.RawURLEncoding.EncodeToString(hash[:]) != fixture.codeChallenge {
-			writer.WriteHeader(400)
-			io.WriteString(writer, `{"error":"invalid_grant"}`)
+			writer.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(writer, `{"error":"invalid_grant"}`)
 			return
 		}
 		nonce := fixture.nonce
@@ -161,38 +161,38 @@ func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.
 			audience = fixture.audience
 		}
 		identity := fixture.sign(map[string]any{"iss": fixture.issuer, "sub": fixture.subject, "aud": audience, "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce, "email": "user@example.com"})
-		json.NewEncoder(writer).Encode(map[string]any{"access_token": "access-one", "refresh_token": "refresh-one", "id_token": identity, "token_type": "Bearer", "expires_in": 3600, "scope": scope})
+		_ = json.NewEncoder(writer).Encode(map[string]any{"access_token": "access-one", "refresh_token": "refresh-one", "id_token": identity, "token_type": "Bearer", "expires_in": 3600, "scope": scope})
 	case "/revoke":
 		fixture.revokes.Add(1)
-		request.ParseForm()
+		_ = request.ParseForm()
 		if request.Form.Get("token") == "" || request.Form.Get("token_type_hint") != "refresh_token" || request.Form.Get("client_id") != fixture.clientID {
-			writer.WriteHeader(400)
+			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		writer.WriteHeader(fixture.revokeStatus)
 	case "/v1/models":
 		fixture.requests.Add(1)
 		if request.Header.Get("Authorization") == "" {
-			writer.WriteHeader(401)
+			writer.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		io.WriteString(writer, `{"models":[{"slug":"account-first","display_name":"First Model","visibility":"list"},{"slug":"hidden","visibility":"hidden"},{"slug":"account-second","display_name":"Second Model","visibility":"list"},{"slug":"account-first","visibility":"list"}]}`)
+		_, _ = io.WriteString(writer, `{"models":[{"slug":"account-first","display_name":"First Model","visibility":"list"},{"slug":"hidden","visibility":"hidden"},{"slug":"account-second","display_name":"Second Model","visibility":"list"},{"slug":"account-first","visibility":"list"}]}`)
 	case "/v1/responses":
 		fixture.requests.Add(1)
 		var body map[string]any
-		json.NewDecoder(request.Body).Decode(&body)
+		_ = json.NewDecoder(request.Body).Decode(&body)
 		if body["stream"] != true || body["store"] != false || body["model"] != "account-first" || body["max_output_tokens"] != nil || body["temperature"] != nil || body["tools"] == nil {
-			writer.WriteHeader(400)
+			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		if _, ok := body["input"].([]any); !ok {
-			writer.WriteHeader(400)
+			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		writer.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(writer, fixture.stream)
+		_, _ = io.WriteString(writer, fixture.stream)
 	default:
-		writer.WriteHeader(404)
+		writer.WriteHeader(http.StatusNotFound)
 	}
 }
 
@@ -233,8 +233,8 @@ func (fixture *chatGPTFixture) present(t *testing.T, returning bool) func(string
 		if err != nil {
 			return err
 		}
-		response.Body.Close()
-		if response.StatusCode != 200 {
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusOK {
 			t.Errorf("callback status=%d", response.StatusCode)
 		}
 		return nil
@@ -502,7 +502,7 @@ func TestChatGPTLogoutClearsLocallyWhenRemoteRevocationCannotBeConfirmed(t *test
 	}
 	fixture.revokeStatus = 503
 	err := fixture.service.logout(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "Remote revocation was not confirmed") {
+	if err == nil || !strings.Contains(err.Error(), "remote revocation was not confirmed") {
 		t.Fatalf("unconfirmed logout=%v", err)
 	}
 	store, _ := readChatGPTStore(fixture.service.path)
@@ -580,12 +580,12 @@ func TestChatGPTOAuthCancellationLeavesExistingCredentialsUntouched(t *testing.T
 	}
 	after, _ := os.ReadFile(fixture.service.path)
 	if !bytesEqual(before, after) {
-		t.Fatal("cancelled sign-in replaced active credentials")
+		t.Fatal("canceled sign-in replaced active credentials")
 	}
 	client := &http.Client{Timeout: time.Second}
 	if response, err := client.Get(callbackURL); err == nil {
-		response.Body.Close()
-		t.Fatal("cancelled OAuth callback listener remains open")
+		_ = response.Body.Close()
+		t.Fatal("canceled OAuth callback listener remains open")
 	}
 }
 
@@ -649,7 +649,7 @@ func TestChatGPTCredentialFilesUseOwnerOnlyPermissions(t *testing.T) {
 			t.Fatalf("private credential permissions were not enforced for %s", filepath.Base(item.path))
 		}
 	}
-	if err := os.Chmod(fixture.service.path, 0644); err != nil {
+	if err := os.Chmod(fixture.service.path, 0644); err != nil { //nolint:gosec // fixture makes the file group-readable to verify rejection
 		t.Fatal(err)
 	}
 	if _, err := fixture.service.activeToken(context.Background()); err == nil {

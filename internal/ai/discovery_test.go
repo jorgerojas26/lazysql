@@ -50,7 +50,7 @@ func TestDiscoveryFollowsMetadataWithoutPreloadingSchema(t *testing.T) {
 		}
 	})
 	calls := atomic.Int32{}
-	execute := func(_ context.Context, name string, args json.RawMessage) (any, error) {
+	execute := func(_ context.Context, name string, _ json.RawMessage) (any, error) {
 		calls.Add(1)
 		switch name {
 		case "list_tables":
