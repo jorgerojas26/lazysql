@@ -11,6 +11,11 @@ exact_count_timeout_ms = 200
 max_open_connections = 4
 max_idle_connections = 4
 
+# Border line style, see the Borders section of the README. Kept commented out
+# so the manual fixtures keep the default look.
+# [borders]
+# style = "auto"
+
 [[database]]
 Name = "Docker MySQL"
 Provider = "mysql"
