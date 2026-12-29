@@ -43,7 +43,7 @@ type ResultsTableState struct {
 	shownRecords              [][]string // The record in each row of the table, nil for a row that is not saved yet
 	foreignKeyColumns         map[string]bool
 	foreignKeyJumpTargets     map[string]foreignKeyJumpTarget
-	fkRawCellValues           map[string]string
+	rawCellValues             map[*tview.TableCell]string
 	queryStatus               string
 	lastEditorQuery           string
 	lastEditorDatabase        string
@@ -190,7 +190,7 @@ func NewResultsTable(listOfDBChanges *[]models.DBDMLChange, tree *Tree, dbdriver
 		indexes:               [][]string{},
 		foreignKeyColumns:     map[string]bool{},
 		foreignKeyJumpTargets: map[string]foreignKeyJumpTarget{},
-		fkRawCellValues:       map[string]string{},
+		rawCellValues:         map[*tview.TableCell]string{},
 		markedRows:            map[int]bool{},
 		metadataStates:        newMetadataStates(),
 		metadataErrors:        map[MetadataKind]error{},
@@ -240,6 +240,11 @@ func NewResultsTable(listOfDBChanges *[]models.DBDMLChange, tree *Tree, dbdriver
 	}
 
 	table.initColumnVisibility()
+	sidebar.RawCellValue = func(columnIndex int) string {
+		row, _ := table.GetSelection()
+		return table.getRawCellValue(row, columnIndex)
+	}
+
 	table.jsonViewer = NewJSONViewer(pages)
 
 	// When AppConfig.SidebarOverlay is true, the sidebar is added as a page to the table.Page.
@@ -563,18 +568,35 @@ func (table *ResultsTable) subscribeToSidebarChanges(ch <-chan models.StateChang
 	}
 }
 
+func (table *ResultsTable) Clear() {
+	table.state.rawCellValues = map[*tview.TableCell]string{}
+	table.Table.Clear()
+}
+
+func (table *ResultsTable) RemoveRow(row int) {
+	for column := 0; column < table.GetColumnCount(); column++ {
+		delete(table.state.rawCellValues, table.GetCell(row, column))
+	}
+	table.Table.RemoveRow(row)
+}
+
 func (table *ResultsTable) AddRows(rows [][]string) {
+	if table.state.rawCellValues == nil {
+		table.state.rawCellValues = map[*tview.TableCell]string{}
+	}
+
 	for i, row := range rows {
 		for j, cell := range row {
-			displayText := cell
+			tableCell := tview.NewTableCell(cell)
 			if i > 0 {
-				displayText = tview.Escape(cell)
+				table.setCellDisplayValue(tableCell, j, cell)
 			}
-			tableCell := tview.NewTableCell(displayText)
 			tableCell.SetTextColor(app.Styles.PrimaryTextColor)
 
 			if cell == "EMPTY&" || cell == "NULL&" || cell == "DEFAULT&" {
-				tableCell.SetText(strings.Replace(cell, "&", "", 1))
+				if i == 0 {
+					table.setCellDisplayValue(tableCell, j, cell)
+				}
 				tableCell.SetStyle(table.GetItalicStyle())
 				tableCell.SetReference(cell)
 			}
@@ -596,6 +618,7 @@ func (table *ResultsTable) AddRows(rows [][]string) {
 }
 
 func (table *ResultsTable) AddInsertedRows() {
+	row, col := table.GetSelection()
 	rowIndex := table.GetRowCount()
 
 	for _, insert := range *table.state.listOfDBChanges {
@@ -603,10 +626,16 @@ func (table *ResultsTable) AddInsertedRows() {
 			continue
 		}
 
+		var reference any
+		if len(insert.PrimaryKeyInfo) > 0 {
+			reference = insert.PrimaryKeyInfo[0].Value
+		}
+
 		for j, cell := range insert.Values {
-			tableCell := tview.NewTableCell(tview.Escape(cell.Value.(string)))
+			tableCell := tview.NewTableCell("")
+			table.setCellDisplayValue(tableCell, j, cell.Value.(string))
 			tableCell.SetExpansion(1)
-			tableCell.SetReference(insert.PrimaryKeyInfo[0].Value)
+			tableCell.SetReference(reference)
 
 			tableCell.SetTextColor(app.Styles.PrimaryTextColor)
 			tableCell.SetBackgroundColor(app.Styles.TableInsertColor)
@@ -617,11 +646,13 @@ func (table *ResultsTable) AddInsertedRows() {
 		table.insertShownRecord(rowIndex)
 		rowIndex++
 	}
+	table.Select(row, col)
 }
 
 func (table *ResultsTable) AppendNewRow(cells []models.CellValue, index int, UUID string) {
 	for i, cell := range cells {
-		tableCell := tview.NewTableCell(tview.Escape(cell.Value.(string)))
+		tableCell := tview.NewTableCell("")
+		table.setCellDisplayValue(tableCell, i, cell.Value.(string))
 		tableCell.SetExpansion(1)
 		// Appended rows have a reference to the row UUID so we can identify them later
 		// Also, rows that have columns marked to be UPDATED will have a reference to the type of the new value (NULL, EMPTY, DEFAULT)
@@ -884,17 +915,8 @@ func (table *ResultsTable) tableInputCapture(event *tcell.EventKey) *tcell.Event
 	} else if command == commands.Copy {
 		clipboard := lib.NewClipboard()
 
-		if len(table.state.markedRows) > 0 {
-			if err := clipboard.Write(table.markedRowsToText()); err != nil {
-				table.SetError(err.Error(), nil)
-			}
-		} else {
-			selectedCell := table.GetCell(selectedRowIndex, selectedColumnIndex)
-			if selectedCell != nil {
-				if err := clipboard.Write(cellText(selectedCell)); err != nil {
-					table.SetError(err.Error(), nil)
-				}
-			}
+		if err := clipboard.Write(table.copySelectionValue()); err != nil {
+			table.SetError(err.Error(), nil)
 		}
 	} else if command == commands.OpenCellInExternalEditor {
 		if table.ReadOnly {
@@ -912,7 +934,6 @@ func (table *ResultsTable) tableInputCapture(event *tcell.EventKey) *tcell.Event
 				// Strip trailing newline that editors typically add
 				newText = strings.TrimSuffix(newText, "\n")
 				if newText != originalText {
-					selectedCell.SetText(tview.Escape(newText))
 					columnName := table.GetColumnNameByIndex(selectedColumnIndex)
 					err := table.AppendNewChange(models.DMLUpdateType, selectedRowIndex, selectedColumnIndex, models.CellValue{
 						Type:             models.String,
@@ -960,7 +981,7 @@ func (table *ResultsTable) UpdateRows(rows [][]string) {
 // showRows fills the table. records are the rows that can be edited, if any.
 func (table *ResultsTable) showRows(rows, records [][]string) {
 	table.state.shownRecords = slices.Clone(records)
-	table.state.fkRawCellValues = map[string]string{}
+	table.state.rawCellValues = map[*tview.TableCell]string{}
 	table.clearRowMarks()
 	table.Clear()
 	table.AddRows(rows)
@@ -1696,6 +1717,20 @@ func (table *ResultsTable) SetRecords(rows [][]string) {
 
 func (table *ResultsTable) SetColumns(columns [][]string) {
 	table.state.columns = columns
+	if table.Table == nil || table.Editor != nil || (table.Menu != nil && table.Menu.GetSelectedOption() != 1) {
+		return
+	}
+	for col := 0; col < table.GetColumnCount(); col++ {
+		if !table.isBinaryColumn(col) {
+			continue
+		}
+		for row := 1; row < table.GetRowCount(); row++ {
+			cell := table.GetCell(row, col)
+			if _, ok := table.state.rawCellValues[cell]; !ok {
+				table.setCellDisplayValue(cell, col, table.getRawCellValue(row, col))
+			}
+		}
+	}
 }
 
 func (table *ResultsTable) SetConstraints(constraints [][]string) {
@@ -2343,6 +2378,9 @@ func (table *ResultsTable) AppendNewChange(changeType models.DMLType, rowIndex i
 	tableCell := table.GetCell(rowIndex, colIndex)
 
 	if isAnInsertedRow, index := table.isAnInsertedRow(rowIndex); isAnInsertedRow {
+		if changeType == models.DMLUpdateType {
+			value = table.applyCellEdit(rowIndex, colIndex, value)
+		}
 		if err := table.MutateInsertedRowCell(index, value); err != nil {
 			return err
 		}
@@ -2380,6 +2418,7 @@ func (table *ResultsTable) AppendNewChange(changeType models.DMLType, rowIndex i
 			return fmt.Errorf("column %q not found", value.Column)
 		}
 		originalValue = record[colIndex]
+		value = table.applyCellEdit(rowIndex, colIndex, value)
 		value.Column = table.state.shownRecords[0][colIndex]
 	}
 
@@ -2706,7 +2745,7 @@ func (table *ResultsTable) copyCellValue(rowIndex, columnIndex int, columnName s
 		}
 	}
 
-	return models.CellValue{Type: models.String, Column: columnName, Value: text}
+	return models.CellValue{Type: models.String, Column: columnName, Value: table.getRawCellValue(rowIndex, columnIndex)}
 }
 
 func (table *ResultsTable) insertShownRecord(rowIndex int) {
@@ -3062,10 +3101,6 @@ func (table *ResultsTable) getReferencingEntries() ([]referencingTableEntry, err
 	return buildReferencingEntries(table.state.referencingTables), nil
 }
 
-func (table *ResultsTable) foreignKeyCellMapKey(rowIndex, columnIndex int) string {
-	return fmt.Sprintf("%d:%d", rowIndex, columnIndex)
-}
-
 func (table *ResultsTable) shouldShowForeignKeyMarker(rowIndex, columnIndex int, rawValue string) bool {
 	if table.Menu != nil && table.Menu.GetSelectedOption() != 1 {
 		return false
@@ -3103,17 +3138,102 @@ func (table *ResultsTable) shouldShowForeignKeyMarker(rowIndex, columnIndex int,
 	return true
 }
 
+func (table *ResultsTable) isBinaryColumn(columnIndex int) bool {
+	if table.Editor != nil || (table.Menu != nil && table.Menu.GetSelectedOption() != 1) {
+		return false
+	}
+	columnName := table.GetColumnNameByIndex(columnIndex)
+	for index, column := range table.GetColumns() {
+		if index == 0 || len(column) < 2 || column[0] != columnName {
+			continue
+		}
+		columnType, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(column[1])), "(")
+		switch columnType {
+		case "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob", "image", "bytea", "fixedstring":
+			return true
+		}
+	}
+	return false
+}
+
+func (table *ResultsTable) setCellDisplayValue(cell *tview.TableCell, columnIndex int, raw string) {
+	text, binary := helpers.BinaryDisplayValue(raw)
+	if table.isBinaryColumn(columnIndex) {
+		binary = true
+		text = helpers.EncodeBinaryDisplayValue(raw)
+	}
+	if raw == "NULL&" || raw == "EMPTY&" || raw == "DEFAULT&" {
+		delete(table.state.rawCellValues, cell)
+		cell.SetText(strings.TrimSuffix(raw, "&"))
+		return
+	}
+	switch cell.GetReference() {
+	case "NULL&", "EMPTY&", "DEFAULT&":
+		return
+	}
+	if binary {
+		table.cacheRawCellValue(cell, raw, text)
+		cell.SetText(text)
+	} else {
+		table.cacheRawCellValue(cell, raw, raw)
+		cell.SetText(tview.Escape(raw))
+	}
+}
+
+func (table *ResultsTable) cacheRawCellValue(cell *tview.TableCell, raw, shown string) {
+	if raw == shown {
+		delete(table.state.rawCellValues, cell)
+		return
+	}
+	if table.state.rawCellValues == nil {
+		table.state.rawCellValues = map[*tview.TableCell]string{}
+	}
+	table.state.rawCellValues[cell] = raw
+}
+
+func (table *ResultsTable) editedCellValue(rowIndex, columnIndex int, text string) string {
+	cell := table.GetCell(rowIndex, columnIndex)
+	_, binary := table.state.rawCellValues[cell]
+	if !binary && !table.isBinaryColumn(columnIndex) {
+		return text
+	}
+	if raw, ok := helpers.ParseBinaryDisplayValue(text); ok {
+		return raw
+	}
+	return text
+}
+
+func (table *ResultsTable) applyCellEdit(rowIndex, columnIndex int, value models.CellValue) models.CellValue {
+	cell := table.GetCell(rowIndex, columnIndex)
+	text := value.Value.(string)
+	if value.Type == models.String {
+		value.Value = table.editedCellValue(rowIndex, columnIndex, text)
+		switch cell.GetReference() {
+		case "NULL&", "EMPTY&", "DEFAULT&":
+			cell.SetReference(nil)
+		}
+	}
+	cell.SetText(tview.Escape(text))
+	table.cacheRawCellValue(cell, value.Value.(string), text)
+	return value
+}
+
+func (table *ResultsTable) copySelectionValue() string {
+	if len(table.state.markedRows) > 0 {
+		return table.markedRowsToText()
+	}
+	row, col := table.GetSelection()
+	return table.getRawCellValue(row, col)
+}
+
 func (table *ResultsTable) getRawCellValue(rowIndex, columnIndex int) string {
-	key := table.foreignKeyCellMapKey(rowIndex, columnIndex)
-	if value, ok := table.state.fkRawCellValues[key]; ok {
+	cell := table.GetCell(rowIndex, columnIndex)
+	if value, ok := table.state.rawCellValues[cell]; ok {
 		return value
 	}
-
-	cell := table.GetCell(rowIndex, columnIndex)
 	if cell == nil {
 		return ""
 	}
-
 	return cellText(cell)
 }
 
