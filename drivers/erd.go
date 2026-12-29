@@ -69,12 +69,12 @@ func (db *SQLite) GetERDNeighborhood(ctx context.Context, database string, table
 }
 func (db *MSSQL) GetERDSchema(ctx context.Context, database string) (erd.Schema, error) {
 	return (erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
-		return db.Connection.QueryContext(ctx, db.databasePrefix(database)+q, args...)
+		return db.Connection.QueryContext(ctx, db.catalogQuery(database, q), args...)
 	}, DriverMSSQL}).load(ctx, database)
 }
 func (db *MSSQL) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
 	catalog := erdCatalog{db, func(ctx context.Context, q string, args ...any) (*sql.Rows, error) {
-		return db.Connection.QueryContext(ctx, db.databasePrefix(database)+q, args...)
+		return db.Connection.QueryContext(ctx, db.catalogQuery(database, q), args...)
 	}, DriverMSSQL}
 	return catalog.loadNeighborhood(ctx, database, table)
 }
@@ -107,41 +107,37 @@ func (c erdCatalog) load(ctx context.Context, database string) (erd.Schema, erro
 			return erd.Schema{}, fmt.Errorf("ERD exceeds %d tables; choose a smaller database", maxERDTables)
 		}
 	}
-	result.Tables = make([]erd.Table, 0, total)
 	schemas := make([]string, 0, len(groups))
 	for name := range groups {
 		schemas = append(schemas, name)
 	}
 	sort.Strings(schemas)
+	refs := make([]erd.TableRef, 0, total)
 	for _, schema := range schemas {
 		names := append([]string(nil), groups[schema]...)
 		sort.Strings(names)
+		tableSchema := schema
+		if c.provider == DriverSqlite || c.provider == DriverClickHouse {
+			tableSchema = ""
+		}
 		for _, name := range names {
-			if err := ctx.Err(); err != nil {
-				return erd.Schema{}, err
-			}
-			tableSchema := schema
-			if c.provider == DriverSqlite || c.provider == DriverClickHouse {
-				tableSchema = ""
-			}
-			t, err := c.loadTable(ctx, database, erd.TableRef{Schema: tableSchema, Name: name})
-			if err != nil {
-				return erd.Schema{}, err
-			}
-			result.Tables = append(result.Tables, t)
+			refs = append(refs, erd.TableRef{Schema: tableSchema, Name: name})
 		}
 	}
-	if c.provider != DriverClickHouse {
-		for _, table := range result.Tables {
-			if err := ctx.Err(); err != nil {
-				return erd.Schema{}, err
-			}
-			keys, err := c.foreignKeys(ctx, database, table, result.Tables)
-			if err != nil {
-				return erd.Schema{}, fmt.Errorf("foreign keys for %s: %w", erd.Qualified(table.Schema, table.Name), err)
-			}
-			result.ForeignKeys = append(result.ForeignKeys, keys...)
+	if err := ctx.Err(); err != nil {
+		return erd.Schema{}, err
+	}
+	tables, err := c.loadSchemaTables(ctx, database, refs)
+	if err != nil {
+		return erd.Schema{}, err
+	}
+	result.Tables = tables
+	if c.provider != DriverClickHouse && len(tables) > 0 {
+		keys, err := c.schemaForeignKeys(ctx, database, tables)
+		if err != nil {
+			return erd.Schema{}, err
 		}
+		result.ForeignKeys = keys
 	}
 	return result, nil
 }
@@ -242,6 +238,13 @@ func (c erdCatalog) loadNeighborhood(ctx context.Context, database string, root 
 }
 
 func erdRefKey(ref erd.TableRef) string { return ref.Schema + "\x00" + ref.Name }
+
+func erdMySQLSchema(database, schema string) string {
+	if schema != "" {
+		return schema
+	}
+	return database
+}
 
 func erdForeignKeyIdentity(key erd.ForeignKey) string {
 	identity := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s", key.FromSchema, key.FromTable, key.Name, key.ToSchema, key.ToTable)
@@ -354,7 +357,7 @@ func (c erdCatalog) tableColumns(ctx context.Context, database, schema, name str
 		args = []any{database, schema, name}
 	case DriverMySQL:
 		query = `SELECT COLUMN_NAME,DATA_TYPE,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=? AND TABLE_NAME=? ORDER BY ORDINAL_POSITION`
-		args = []any{database, name}
+		args = []any{erdMySQLSchema(database, schema), name}
 	case DriverMSSQL:
 		query = `SELECT c.name AS column_name,typ.name AS data_type,c.is_nullable FROM sys.columns c JOIN sys.tables t ON t.object_id=c.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.types typ ON typ.user_type_id=c.user_type_id WHERE s.name=@p1 AND t.name=@p2 ORDER BY c.column_id`
 		args = []any{schema, name}
@@ -370,6 +373,11 @@ func (c erdCatalog) tableColumns(ctx context.Context, database, schema, name str
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+	return scanERDRows(rows)
+}
+
+func scanERDRowsAndClose(rows *sql.Rows) ([][]string, error) {
 	defer rows.Close()
 	return scanERDRows(rows)
 }
@@ -404,42 +412,10 @@ func (c erdCatalog) primaryKey(ctx context.Context, database, schema, name, look
 		rows, err := c.query(ctx, `SELECT a.attname FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN LATERAL unnest(k.conkey) WITH ORDINALITY AS x(attnum,pos) ON true JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=x.attnum WHERE k.contype='p' AND n.nspname=$1 AND t.relname=$2 ORDER BY x.pos`, schema, name)
 		return firstColumn(rows, err)
 	case DriverMySQL:
-		rows, err := c.query(ctx, `SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND CONSTRAINT_NAME='PRIMARY' ORDER BY ORDINAL_POSITION`, database, name)
+		rows, err := c.query(ctx, `SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND CONSTRAINT_NAME='PRIMARY' ORDER BY ORDINAL_POSITION`, erdMySQLSchema(database, schema), name)
 		return firstColumn(rows, err)
 	case DriverSqlite:
-		idx := -1
-		nameIdx := -1
-		for i, h := range columns[0] {
-			if h == "pk" {
-				idx = i
-			}
-			if h == "name" {
-				nameIdx = i
-			}
-		}
-		if idx < 0 || nameIdx < 0 {
-			return nil, errors.New("missing SQLite PK ordinal")
-		}
-		type item struct {
-			pos  int
-			name string
-		}
-		var items []item
-		for _, r := range columns[1:] {
-			if idx >= len(r) {
-				return nil, errors.New("short SQLite column row")
-			}
-			pos, _ := strconv.Atoi(r[idx])
-			if pos > 0 {
-				items = append(items, item{pos, r[nameIdx]})
-			}
-		}
-		sort.Slice(items, func(i, j int) bool { return items[i].pos < items[j].pos })
-		var names []string
-		for _, v := range items {
-			names = append(names, v.name)
-		}
-		return names, nil
+		return sqlitePrimaryKeyFromColumns(columns)
 	case DriverMSSQL:
 		rows, err := c.query(ctx, `SELECT col.name FROM sys.key_constraints k JOIN sys.tables t ON t.object_id=k.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=t.object_id AND ic.index_id=k.unique_index_id JOIN sys.columns col ON col.object_id=t.object_id AND col.column_id=ic.column_id WHERE k.type='PK' AND s.name=@p1 AND t.name=@p2 ORDER BY ic.key_ordinal`, schema, name)
 		return firstColumn(rows, err)
@@ -450,6 +426,45 @@ func (c erdCatalog) primaryKey(ctx context.Context, database, schema, name, look
 	default:
 		return c.driver.GetPrimaryKeyColumnNames(ctx, database, lookup)
 	}
+}
+
+func sqlitePrimaryKeyFromColumns(columns [][]string) ([]string, error) {
+	if len(columns) == 0 {
+		return nil, errors.New("missing column headers")
+	}
+	idx := -1
+	nameIdx := -1
+	for i, h := range columns[0] {
+		if h == "pk" {
+			idx = i
+		}
+		if h == "name" {
+			nameIdx = i
+		}
+	}
+	if idx < 0 || nameIdx < 0 {
+		return nil, errors.New("missing SQLite PK ordinal")
+	}
+	type item struct {
+		pos  int
+		name string
+	}
+	var items []item
+	for _, r := range columns[1:] {
+		if idx >= len(r) || nameIdx >= len(r) {
+			return nil, errors.New("short SQLite column row")
+		}
+		pos, _ := strconv.Atoi(r[idx])
+		if pos > 0 {
+			items = append(items, item{pos, r[nameIdx]})
+		}
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].pos < items[j].pos })
+	var names []string
+	for _, v := range items {
+		names = append(names, v.name)
+	}
+	return names, nil
 }
 
 func firstColumn(rows *sql.Rows, err error) ([]string, error) {
@@ -483,7 +498,7 @@ func (c erdCatalog) uniqueConstraints(ctx context.Context, database, schema, tab
 		args = []any{schema, table}
 	case DriverMySQL:
 		query = `SELECT tc.CONSTRAINT_NAME,kcu.COLUMN_NAME,kcu.ORDINAL_POSITION FROM information_schema.TABLE_CONSTRAINTS tc JOIN information_schema.KEY_COLUMN_USAGE kcu ON kcu.CONSTRAINT_SCHEMA=tc.CONSTRAINT_SCHEMA AND kcu.CONSTRAINT_NAME=tc.CONSTRAINT_NAME AND kcu.TABLE_SCHEMA=tc.TABLE_SCHEMA AND kcu.TABLE_NAME=tc.TABLE_NAME WHERE tc.CONSTRAINT_TYPE='UNIQUE' AND tc.TABLE_SCHEMA=? AND tc.TABLE_NAME=? ORDER BY tc.CONSTRAINT_NAME,kcu.ORDINAL_POSITION`
-		args = []any{database, table}
+		args = []any{erdMySQLSchema(database, schema), table}
 	case DriverMSSQL:
 		query = `SELECT i.name,c.name,ic.key_ordinal FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.is_unique=1 AND i.is_primary_key=0 AND i.is_disabled=0 AND i.has_filter=0 AND ic.is_included_column=0 AND ic.key_ordinal>0 AND s.name=@p1 AND t.name=@p2 ORDER BY i.name,ic.key_ordinal`
 		args = []any{schema, table}
@@ -527,8 +542,7 @@ func (c erdCatalog) sqliteUniqueConstraints(ctx context.Context, table string) (
 	if err != nil {
 		return nil, err
 	}
-	indexRows, err := scanERDRows(rows)
-	rows.Close()
+	indexRows, err := scanERDRowsAndClose(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -564,8 +578,7 @@ func (c erdCatalog) sqliteUniqueConstraints(ctx context.Context, table string) (
 		if err != nil {
 			return nil, err
 		}
-		info, scanErr := scanERDRows(infoRows)
-		infoRows.Close()
+		info, scanErr := scanERDRowsAndClose(infoRows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
@@ -624,8 +637,9 @@ func (c erdCatalog) foreignKeys(ctx context.Context, database string, table erd.
 		query = `SELECT k.conname,a.attname,rn.nspname,rt.relname,ra.attname,x.pos FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_class rt ON rt.oid=k.confrelid JOIN pg_namespace rn ON rn.oid=rt.relnamespace JOIN LATERAL unnest(k.conkey,k.confkey) WITH ORDINALITY AS x(src,dst,pos) ON true JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=x.src JOIN pg_attribute ra ON ra.attrelid=rt.oid AND ra.attnum=x.dst WHERE k.contype='f' AND n.nspname=$1 AND t.relname=$2 ORDER BY k.oid,x.pos`
 		args = []any{table.Schema, table.Name}
 	case DriverMySQL:
-		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME,ORDINAL_POSITION FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY CONSTRAINT_NAME,ORDINAL_POSITION`
-		args = []any{database, table.Name}
+		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME,ORDINAL_POSITION FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY CONSTRAINT_NAME,ORDINAL_POSITION`
+		schema := erdMySQLSchema(database, table.Schema)
+		args = []any{schema, table.Name, schema}
 	case DriverMSSQL:
 		query = `SELECT fk.name,c.name,rs.name,rt.name,rc.name,fkc.constraint_column_id FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id=fk.object_id JOIN sys.tables t ON t.object_id=fk.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.tables rt ON rt.object_id=fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id=rt.schema_id JOIN sys.columns c ON c.object_id=fkc.parent_object_id AND c.column_id=fkc.parent_column_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE s.name=@p1 AND t.name=@p2 ORDER BY fk.object_id,fkc.constraint_column_id`
 		args = []any{table.Schema, table.Name}
@@ -695,8 +709,9 @@ func (c erdCatalog) incomingForeignKeys(ctx context.Context, database string, ta
 		query = `SELECT k.conname,a.attname,n.nspname,t.relname,rn.nspname,rt.relname,ra.attname,x.pos FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace JOIN pg_class rt ON rt.oid=k.confrelid JOIN pg_namespace rn ON rn.oid=rt.relnamespace JOIN LATERAL unnest(k.conkey,k.confkey) WITH ORDINALITY AS x(src,dst,pos) ON true JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=x.src JOIN pg_attribute ra ON ra.attrelid=rt.oid AND ra.attnum=x.dst WHERE k.contype='f' AND rn.nspname=$1 AND rt.relname=$2 ORDER BY n.nspname,t.relname,k.oid,x.pos`
 		args = []any{target.Schema, target.Name}
 	case DriverMySQL:
-		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,TABLE_SCHEMA,TABLE_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME,ORDINAL_POSITION FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME=? ORDER BY TABLE_SCHEMA,TABLE_NAME,CONSTRAINT_NAME,ORDINAL_POSITION`
-		args = []any{database, target.Name}
+		query = `SELECT CONSTRAINT_NAME,COLUMN_NAME,TABLE_SCHEMA,TABLE_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME,ORDINAL_POSITION FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME=? AND TABLE_SCHEMA=? ORDER BY TABLE_SCHEMA,TABLE_NAME,CONSTRAINT_NAME,ORDINAL_POSITION`
+		schema := erdMySQLSchema(database, target.Schema)
+		args = []any{schema, target.Name, schema}
 	case DriverMSSQL:
 		query = `SELECT fk.name,c.name,s.name,t.name,rs.name,rt.name,rc.name,fkc.constraint_column_id FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id=fk.object_id JOIN sys.tables t ON t.object_id=fk.parent_object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.tables rt ON rt.object_id=fk.referenced_object_id JOIN sys.schemas rs ON rs.schema_id=rt.schema_id JOIN sys.columns c ON c.object_id=fkc.parent_object_id AND c.column_id=fkc.parent_column_id JOIN sys.columns rc ON rc.object_id=fkc.referenced_object_id AND rc.column_id=fkc.referenced_column_id WHERE rs.name=@p1 AND rt.name=@p2 ORDER BY s.name,t.name,fk.object_id,fkc.constraint_column_id`
 		args = []any{target.Schema, target.Name}
