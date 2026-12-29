@@ -30,6 +30,7 @@ func newBinaryCellsTable() *ResultsTable {
 	table.state.tableName = "sessions"
 	table.state.primaryKeyColumnNames = []string{"id"}
 	table.state.records = rows
+	table.state.shownRecords = rows
 	table.AddRows(rows)
 	return table
 }
@@ -189,6 +190,7 @@ func TestBinarySpecialValuesReplaceCachedBytes(t *testing.T) {
 func TestDuplicateBinaryRowKeepsRawValuesAndCellIdentity(t *testing.T) {
 	table := newBinaryEditingTable(t)
 	table.state.records = append(table.state.records, []string{"second", "\x00\x02", "second note"})
+	table.state.shownRecords = table.state.records
 	table.AddRows(table.state.records)
 	table.Select(1, 0)
 	table.duplicateRow()

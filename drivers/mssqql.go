@@ -140,6 +140,14 @@ func (db *MSSQL) databasePrefix(database string) string {
 	return "USE " + quoteMSSQLIdentifier(database) + "; "
 }
 
+func (db *MSSQL) catalogQuery(database, query string) string {
+	if db.isAzureSQL {
+		return strings.ReplaceAll(query, "sys.", quoteMSSQLIdentifier(database)+".sys.")
+	}
+
+	return db.databasePrefix(database) + query
+}
+
 func (db *MSSQL) GetDatabases(ctx context.Context) ([]string, error) {
 	ctx = contextOrBackground(ctx)
 	if db.isAzureSQL {
