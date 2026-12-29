@@ -195,6 +195,49 @@ data: {"type":"message_stop"}
 	}
 }
 
+func TestOpenCodeChatCompletionsStreamingUsage(t *testing.T) {
+	for _, withUsage := range []bool{true, false} {
+		name := "missing"
+		if withUsage {
+			name = "reported"
+		}
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if json.NewDecoder(r.Body).Decode(&body) != nil {
+					t.Error("invalid request body")
+					return
+				}
+				options, _ := body["stream_options"].(map[string]any)
+				if body["stream"] != true || options["include_usage"] != true {
+					t.Error("chat-completions stream did not request usage")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, event := range streamTextEvent("chat-completions", "SELECT 1;", true) {
+					writeSSE(w, event)
+				}
+				if withUsage {
+					writeSSE(w, map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": 12, "completion_tokens": 7, "prompt_tokens_details": map[string]any{"cached_tokens": 2}}})
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			}))
+			defer server.Close()
+			client := &openCodeClient{model: "model", format: "chat-completions", key: "key", endpoint: server.URL, http: server.Client()}
+			turn, err := client.StreamStep(context.Background(), "SQL", []Message{{Role: "user", Text: "Users"}}, metadataTools(), nil)
+			if err != nil || turn.Text != "SELECT 1;" {
+				t.Fatalf("stream=%q %v", turn.Text, err)
+			}
+			if withUsage {
+				if !turn.Usage.InputKnown || turn.Usage.Input != 12 || !turn.Usage.OutputKnown || turn.Usage.Output != 7 || !turn.Usage.CachedKnown || turn.Usage.Cached != 2 {
+					t.Fatalf("usage=%+v", turn.Usage)
+				}
+			} else if turn.Usage.InputKnown || turn.Usage.OutputKnown {
+				t.Fatalf("missing usage was reported: %+v", turn.Usage)
+			}
+		})
+	}
+}
+
 func TestChatGPTStreamsVisibleTextBeforeCompletion(t *testing.T) {
 	fixture := newChatGPTFixture(t)
 	if _, err := fixture.service.login(context.Background(), "", fixture.present(t, false)); err != nil {

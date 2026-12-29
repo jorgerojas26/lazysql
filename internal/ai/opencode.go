@@ -80,6 +80,9 @@ func (client *openCodeClient) StreamStep(ctx context.Context, instructions strin
 		endpoint = parsed.String()
 	} else {
 		payload["stream"] = true
+		if client.format == "" || client.format == "chat-completions" {
+			payload["stream_options"] = map[string]any{"include_usage": true}
+		}
 	}
 	response, err := client.post(ctx, payload, endpoint)
 	if err != nil {
