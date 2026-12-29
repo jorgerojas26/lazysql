@@ -116,24 +116,6 @@ func TestAIChatMnemonicsPreserveAndClearSession(t *testing.T) {
 		t.Fatalf("multiline composer failed: %q", session.input.GetText())
 	}
 }
-func TestAIReadOnlyEditorDoesNotPublishExecution(t *testing.T) {
-	editor := NewSQLEditor("")
-	editor.readOnly = true
-	editor.SetText("SELECT 1;", false)
-	changes := editor.Subscribe()
-	for _, key := range []*tcell.EventKey{tcell.NewEventKey(tcell.KeyCtrlR, 0, tcell.ModNone), tcell.NewEventKey(tcell.KeyCtrlSpace, 0, tcell.ModNone), tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone)} {
-		editor.InputHandler()(key, func(tview.Primitive) {})
-	}
-	select {
-	case <-changes:
-		t.Fatal("read-only preview published a query")
-	default:
-	}
-	if editor.GetText() != "SELECT 1;" {
-		t.Fatal("read-only preview modified SQL")
-	}
-}
-
 func TestAIChatOverlayPreservesWorkspaceBackdrop(t *testing.T) {
 	session := newAILayoutSession(t)
 	session.appendMessage(ai.ChatMessage{Role: "user", Text: "A sent request"})

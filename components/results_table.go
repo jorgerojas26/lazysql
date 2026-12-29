@@ -326,10 +326,8 @@ func (table *ResultsTable) WithEditor() *ResultsTable {
 
 	if app.App.AIConfig().Enabled {
 		table.aiSurface = tview.NewPages()
-		table.Wrapper.AddItem(editor, 12, 0, true)
-	} else {
-		table.Wrapper.AddItem(editor, 12, 0, true)
 	}
+	table.Wrapper.AddItem(editor, 12, 0, true)
 	table.SetBorder(true)
 
 	tableWrapper := tview.NewFlex().SetDirection(tview.FlexColumnCSS)
