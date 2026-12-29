@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -86,58 +87,129 @@ func terminalRefreshError(err error) bool {
 	return false
 }
 
+var chatGPTRefreshLocks sync.Map
+
+func chatGPTRefreshLock(path string) *sync.Mutex {
+	lock, _ := chatGPTRefreshLocks.LoadOrStore(path, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
+func usableChatGPTToken(account *ChatGPTAccount) bool {
+	return time.Until(account.ExpiresAt) > 2*time.Minute || (time.Now().Before(account.EarliestRefreshAt) && time.Now().Before(account.ExpiresAt))
+}
+
 func (service *chatGPTService) activeToken(ctx context.Context) (string, error) {
-	var token string
+	account, err := service.storedAccount(ctx)
+	if err != nil {
+		return "", err
+	}
+	if usableChatGPTToken(&account) {
+		return account.AccessToken, nil
+	}
+	lock := chatGPTRefreshLock(service.path)
+	lock.Lock()
+	defer lock.Unlock()
+	if account, err = service.storedAccount(ctx); err != nil {
+		return "", err
+	}
+	if usableChatGPTToken(&account) {
+		return account.AccessToken, nil
+	}
+	return service.refreshAccount(ctx, account)
+}
+
+func (service *chatGPTService) storedAccount(ctx context.Context) (ChatGPTAccount, error) {
+	var account ChatGPTAccount
 	err := withChatGPTStore(ctx, service.path, func(store *chatGPTStore) (bool, error) {
-		account := store.account(store.Active)
-		if account == nil || account.AccessToken == "" {
+		current := store.account(store.Active)
+		if current == nil || current.AccessToken == "" {
 			return false, errors.New("sign in with ChatGPT using lazysql ai login")
 		}
-		if account.Issuer != service.issuer || !strings.HasPrefix(account.ClientID, "oaiapp_") {
+		if current.Issuer != service.issuer || !strings.HasPrefix(current.ClientID, "oaiapp_") {
 			return false, errors.New("invalid ChatGPT account registration; sign in again")
 		}
-		if !hasChatGPTPlan(*account) {
+		if !hasChatGPTPlan(*current) {
 			return false, errors.New("ChatGPT plan permission is missing; run lazysql ai login to grant access")
 		}
-		if time.Until(account.ExpiresAt) > 2*time.Minute || (time.Now().Before(account.EarliestRefreshAt) && time.Now().Before(account.ExpiresAt)) {
-			token = account.AccessToken
-			return false, nil
-		}
-		if account.RefreshToken == "" {
+		if !usableChatGPTToken(current) && current.RefreshToken == "" {
 			return false, errors.New("ChatGPT session cannot be renewed; sign in again")
 		}
-		provider, discovery, err := service.discovery(ctx)
-		if err != nil {
-			return false, err
+		account = *current
+		return false, nil
+	})
+	return account, err
+}
+
+func (service *chatGPTService) refreshAccount(ctx context.Context, account ChatGPTAccount) (string, error) {
+	provider, discovery, err := service.discovery(ctx)
+	if err != nil {
+		return "", err
+	}
+	replacement, err := service.tokenRequest(ctx, discovery.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {account.ClientID}, "refresh_token": {account.RefreshToken}, "resource": {chatGPTResource}})
+	if err != nil {
+		if terminalRefreshError(err) {
+			service.dropRefreshToken(ctx, account)
 		}
-		replacement, err := service.tokenRequest(ctx, discovery.Token, url.Values{"grant_type": {"refresh_token"}, "client_id": {account.ClientID}, "refresh_token": {account.RefreshToken}, "resource": {chatGPTResource}})
-		if err != nil {
-			if terminalRefreshError(err) {
-				clearChatGPTTokens(account)
-				return true, err
+		return "", err
+	}
+	var verification error
+	if replacement.IDToken != "" {
+		identity, err := service.validateIdentity(ctx, provider, account.ClientID, replacement.IDToken, "")
+		switch {
+		case err != nil:
+			verification = err
+		case identity.Subject != account.Subject || identity.Issuer != account.Issuer:
+			service.dropRefreshToken(ctx, account)
+			return "", errors.New("ChatGPT refresh returned a different account; sign in again")
+		}
+	}
+	token, err := service.commitRefresh(ctx, account, replacement)
+	if err != nil {
+		return "", err
+	}
+	if verification != nil {
+		return "", verification
+	}
+	return token, nil
+}
+
+func (service *chatGPTService) commitRefresh(ctx context.Context, account ChatGPTAccount, replacement chatGPTTokenResponse) (string, error) {
+	var token string
+	err := withChatGPTStore(ctx, service.path, func(store *chatGPTStore) (bool, error) {
+		current := store.account(account.ClientID)
+		if current == nil {
+			return false, errors.New("ChatGPT account not found; sign in again")
+		}
+		if current.RefreshToken != account.RefreshToken {
+			if current.AccessToken == "" || !usableChatGPTToken(current) {
+				return false, errors.New("ChatGPT session changed during refresh; sign in again")
 			}
-			return false, err
+			token = current.AccessToken
+			return false, nil
 		}
-		if replacement.RefreshToken == "" {
-			return false, errors.New("ChatGPT refresh did not return a replacement session; sign in again")
+		previous := current.RefreshToken
+		applyChatGPTTokens(current, replacement)
+		if current.RefreshToken == "" {
+			current.RefreshToken = previous
 		}
-		if replacement.IDToken != "" {
-			identity, err := service.validateIdentity(ctx, provider, account.ClientID, replacement.IDToken, "")
-			if err != nil {
-				return false, err
-			}
-			if identity.Subject != account.Subject || identity.Issuer != account.Issuer {
-				return false, errors.New("ChatGPT refresh returned a different account; sign in again")
-			}
-		}
-		applyChatGPTTokens(account, replacement)
-		if !hasChatGPTPlan(*account) {
+		if !hasChatGPTPlan(*current) {
 			return true, errors.New("ChatGPT plan permission was removed; sign in again to grant access")
 		}
-		token = account.AccessToken
+		token = current.AccessToken
 		return true, nil
 	})
 	return token, err
+}
+
+func (service *chatGPTService) dropRefreshToken(ctx context.Context, account ChatGPTAccount) {
+	_ = withChatGPTStore(ctx, service.path, func(store *chatGPTStore) (bool, error) {
+		current := store.account(account.ClientID)
+		if current == nil || current.RefreshToken != account.RefreshToken {
+			return false, nil
+		}
+		clearChatGPTTokens(current)
+		return true, nil
+	})
 }
 
 func (service *chatGPTService) logout(parent context.Context) error {

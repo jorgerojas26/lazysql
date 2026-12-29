@@ -43,9 +43,14 @@ type chatGPTFixture struct {
 	tokenNonce    string
 	revokeStatus  int
 	stream        string
-	refreshes     atomic.Int32
-	revokes       atomic.Int32
-	requests      atomic.Int32
+
+	refreshIDToken   string
+	omitRefreshToken bool
+	refreshStarted   chan struct{}
+	refreshGate      chan struct{}
+	refreshes        atomic.Int32
+	revokes          atomic.Int32
+	requests         atomic.Int32
 }
 
 func newChatGPTFixture(t *testing.T) *chatGPTFixture {
@@ -64,15 +69,33 @@ func newChatGPTFixture(t *testing.T) *chatGPTFixture {
 }
 
 func (fixture *chatGPTFixture) sign(claims map[string]any) string {
+	return signClaims(fixture.key, claims)
+}
+
+func signClaims(key *rsa.PrivateKey, claims map[string]any) string {
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": "fixture-key"})
 	payload, _ := json.Marshal(claims)
 	message := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
 	digest := sha256.Sum256([]byte(message))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, fixture.key, crypto.SHA256, digest[:])
+	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 	if err != nil {
 		panic(err)
 	}
 	return message + "." + base64.RawURLEncoding.EncodeToString(signature)
+}
+
+func (fixture *chatGPTFixture) expireAccessToken(t *testing.T) {
+	t.Helper()
+	if err := withChatGPTStore(context.Background(), fixture.service.path, func(store *chatGPTStore) (bool, error) {
+		store.Accounts[0].ExpiresAt = time.Now().Add(-time.Minute)
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (fixture *chatGPTFixture) identityToken(subject string) string {
+	return signClaims(fixture.key, map[string]any{"iss": fixture.issuer, "sub": subject, "aud": fixture.clientID, "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix()})
 }
 
 func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.Request) {
@@ -104,7 +127,23 @@ func (fixture *chatGPTFixture) handle(writer http.ResponseWriter, request *http.
 			if fixture.tokenScope != "" {
 				scope = fixture.tokenScope
 			}
-			json.NewEncoder(writer).Encode(map[string]any{"access_token": "access-refreshed", "refresh_token": "refresh-two", "token_type": "Bearer", "expires_in": 3600, "scope": scope})
+			if fixture.refreshStarted != nil {
+				select {
+				case fixture.refreshStarted <- struct{}{}:
+				default:
+				}
+			}
+			if fixture.refreshGate != nil {
+				<-fixture.refreshGate
+			}
+			response := map[string]any{"access_token": "access-refreshed", "token_type": "Bearer", "expires_in": 3600, "scope": scope}
+			if !fixture.omitRefreshToken {
+				response["refresh_token"] = "refresh-two"
+			}
+			if fixture.refreshIDToken != "" {
+				response["id_token"] = fixture.refreshIDToken
+			}
+			json.NewEncoder(writer).Encode(response)
 			return
 		}
 		hash := sha256.Sum256([]byte(request.Form.Get("code_verifier")))
@@ -359,6 +398,100 @@ func TestChatGPTTemporaryRefreshErrorsPreserveTokensAndTerminalErrorsClearThem(t
 		if cleared != (code == "invalid_grant") {
 			t.Fatal("temporary refresh failure erased tokens or terminal failure retained tokens")
 		}
+	}
+}
+
+func TestChatGPTRefreshPersistsRotatedTokensWhenIdentityVerificationFails(t *testing.T) {
+	fixture := newChatGPTFixture(t)
+	if _, err := fixture.service.login(context.Background(), "", fixture.present(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.expireAccessToken(t)
+	untrusted, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.refreshIDToken = signClaims(untrusted, map[string]any{"iss": fixture.issuer, "sub": fixture.subject, "aud": fixture.clientID, "exp": time.Now().Add(time.Hour).Unix()})
+	if _, err := fixture.service.activeToken(context.Background()); err == nil {
+		t.Fatal("unverified refresh identity was accepted")
+	}
+	store, err := readChatGPTStore(fixture.service.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.Accounts[0].RefreshToken != "refresh-two" || store.Accounts[0].AccessToken != "access-refreshed" {
+		t.Fatal("rotation was discarded after identity verification failed")
+	}
+	token, err := fixture.service.activeToken(context.Background())
+	if err != nil || token != "access-refreshed" || fixture.refreshes.Load() != 1 {
+		t.Fatalf("rotated session was not reused: %q %v refreshes=%d", token, err, fixture.refreshes.Load())
+	}
+}
+
+func TestChatGPTRefreshRejectsDifferentIdentityWithoutKeepingTokens(t *testing.T) {
+	fixture := newChatGPTFixture(t)
+	if _, err := fixture.service.login(context.Background(), "", fixture.present(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.expireAccessToken(t)
+	fixture.refreshIDToken = fixture.identityToken("different-subject")
+	if _, err := fixture.service.activeToken(context.Background()); err == nil || !strings.Contains(err.Error(), "different account") {
+		t.Fatalf("refreshed account change=%v", err)
+	}
+	store, err := readChatGPTStore(fixture.service.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.Accounts[0].RefreshToken != "" || store.Accounts[0].AccessToken != "" {
+		t.Fatal("tokens from a different account were retained")
+	}
+}
+
+func TestChatGPTRefreshWithoutReplacementTokenKeepsPreviousRefreshToken(t *testing.T) {
+	fixture := newChatGPTFixture(t)
+	if _, err := fixture.service.login(context.Background(), "", fixture.present(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.expireAccessToken(t)
+	fixture.omitRefreshToken = true
+	token, err := fixture.service.activeToken(context.Background())
+	if err != nil || token != "access-refreshed" {
+		t.Fatalf("refresh without replacement token=%q %v", token, err)
+	}
+	store, err := readChatGPTStore(fixture.service.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.Accounts[0].RefreshToken != "refresh-one" || store.Accounts[0].AccessToken != "access-refreshed" {
+		t.Fatal("previous refresh token was dropped during rotation")
+	}
+}
+
+func TestChatGPTLoginStatusDoesNotWaitForRefreshNetwork(t *testing.T) {
+	fixture := newChatGPTFixture(t)
+	if _, err := fixture.service.login(context.Background(), "", fixture.present(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.expireAccessToken(t)
+	fixture.refreshStarted = make(chan struct{}, 1)
+	fixture.refreshGate = make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := fixture.service.activeToken(context.Background())
+		done <- err
+	}()
+	select {
+	case <-fixture.refreshStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh did not start")
+	}
+	status := fixture.service.loginStatus(context.Background())
+	close(fixture.refreshGate)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !status.Ready || status.Label != "Logged in" {
+		t.Fatalf("login status blocked by refresh: %+v", status)
 	}
 }
 
