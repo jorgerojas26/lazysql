@@ -32,6 +32,10 @@ type AppConfig struct {
 	ExactCountTimeoutMS          int `toml:"exact_count_timeout_ms"`
 	MaxQueryRows                 int `toml:"max_query_rows"`
 	SchemaBulkLoadThreshold      int `toml:"schema_bulk_load_threshold"`
+	// FilterTreeOnSearch hides tree nodes that do not match the search, while
+	// keeping the databases and schemas those matches belong to. Off by
+	// default, so search keeps highlighting matches and leaving the tree as it is.
+	FilterTreeOnSearch bool `toml:"filter_tree_on_search"`
 }
 
 type AIConfig struct {
