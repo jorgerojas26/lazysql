@@ -35,7 +35,6 @@ func NewSidebar(dbProvider string, readOnly bool) *Sidebar {
 	flex := tview.NewFlex().SetDirection(tview.FlexColumnCSS)
 	frame := tview.NewFrame(flex)
 	frame.SetBackgroundColor(app.Styles.PrimitiveBackgroundColor)
-	frame.SetBorders(0, 0, 0, 0, 0, 0)
 
 	sidebarState := &SidebarState{
 		currentFieldIndex: 0,

@@ -101,13 +101,10 @@ func NewHomePage(connection models.Connection, dbdriver drivers.Driver) *Home {
 
 	go home.subscribeToTreeChanges()
 
-	leftWrapper.SetBorderColor(app.Styles.InverseTextColor)
 	tree.Wrapper.SetBorderColor(app.Styles.InverseTextColor)
 	leftWrapper.AddItem(tree.Wrapper, 0, 1, true)
 
 	if connection.ReadOnly {
-		tree.Wrapper.SetTitle(" [READ-ONLY] ")
-		tree.Wrapper.SetTitleColor(app.Styles.ReadOnlyColor)
 		rightWrapper.SetTitle(" [READ-ONLY] ")
 		rightWrapper.SetTitleColor(app.Styles.ReadOnlyColor)
 	}
@@ -398,7 +395,6 @@ func (home *Home) focusRightWrapper() {
 	home.Tree.RemoveHighlight()
 
 	home.RightWrapper.SetBorderColor(app.Styles.PrimaryTextColor)
-	home.LeftWrapper.SetBorderColor(app.Styles.InverseTextColor)
 	if home.Tree != nil && home.Tree.Wrapper != nil {
 		home.Tree.Wrapper.SetBorderColor(app.Styles.InverseTextColor)
 	}
@@ -447,7 +443,6 @@ func (home *Home) focusLeftWrapper() {
 	home.Tree.Highlight()
 
 	home.RightWrapper.SetBorderColor(app.Styles.InverseTextColor)
-	home.LeftWrapper.SetBorderColor(app.Styles.PrimaryTextColor)
 	if home.Tree != nil && home.Tree.Wrapper != nil {
 		home.Tree.Wrapper.SetBorderColor(app.Styles.PrimaryTextColor)
 	}

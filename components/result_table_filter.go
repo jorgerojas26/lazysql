@@ -26,7 +26,6 @@ func NewResultsFilter() *ResultsTableFilter {
 	}
 	filterBg := app.Styles.EditorStatusBarBackgroundColor
 	recordsFilter.SetDirection(tview.FlexRowCSS)
-	recordsFilter.SetTitleAlign(tview.AlignCenter)
 	recordsFilter.SetBorderPadding(0, 0, 1, 1)
 	recordsFilter.SetBackgroundColor(filterBg)
 	recordsFilter.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
