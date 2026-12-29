@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/app"
 	"github.com/jorgerojas26/lazysql/commands"
@@ -226,4 +227,31 @@ func TestERDCanvasReservesSpaceForSelfReferenceAtCanvasEdge(t *testing.T) {
 
 func appKeymapCommand(event *tcell.EventKey) commands.Command {
 	return app.Keymaps.Group(app.ERDGroup).Resolve(event)
+}
+
+func TestERDCanvasMoveSelectionFollowsSpatialOrder(t *testing.T) {
+	tables := []erd.Table{
+		{Schema: "public", Name: "a"},
+		{Schema: "public", Name: "m"},
+		{Schema: "public", Name: "z"},
+	}
+	graph := erd.Graph{Root: erd.TableRef{Schema: "public", Name: "a"}, Entities: []erd.GraphEntity{{Table: tables[0]}, {Table: tables[1]}, {Table: tables[2]}}}
+	positions := []erd.EntityPosition{
+		{Table: tables[0], X: 0, Y: 0, Width: 10, Height: 3},
+		{Table: tables[2], X: 0, Y: 5, Width: 10, Height: 3},
+		{Table: tables[1], X: 0, Y: 10, Width: 10, Height: 3},
+	}
+	canvas := &ERDCanvas{Box: tview.NewBox(), graph: graph, layout: erd.DiagramLayout{Entities: positions}, positionsByTable: map[string]erd.EntityPosition{}}
+	for _, position := range positions {
+		canvas.positionsByTable[erdTableKey(position.Table.Schema, position.Table.Name)] = position
+	}
+	canvas.selected = erd.TableRef{Schema: "public", Name: "a"}
+	canvas.moveSelection(1)
+	if got := canvas.selected.Name; got != "z" {
+		t.Fatalf("first spatial move selected %q, want z", got)
+	}
+	canvas.moveSelection(1)
+	if got := canvas.selected.Name; got != "m" {
+		t.Fatalf("second spatial move selected %q, want m", got)
+	}
 }

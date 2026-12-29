@@ -24,18 +24,23 @@ type ERDCanvasCallbacks struct {
 // ERDCanvas draws entity boxes and FK connectors on a scrollable tview box.
 type ERDCanvas struct {
 	*tview.Box
-	graph           erd.Graph
-	layout          erd.DiagramLayout
-	showCols        bool
-	showDataTypes   bool
-	showNullability bool
-	showKeyMarkers  bool
-	panX            int
-	panY            int
-	viewportReady   bool
-	selected        erd.TableRef
-	callbacks       ERDCanvasCallbacks
-	groupedFKs      map[string][]erd.ForeignKey
+	graph              erd.Graph
+	layout             erd.DiagramLayout
+	showCols           bool
+	showDataTypes      bool
+	showNullability    bool
+	showKeyMarkers     bool
+	panX               int
+	panY               int
+	viewportReady      bool
+	selected           erd.TableRef
+	callbacks          ERDCanvasCallbacks
+	groupedFKs         map[string][]erd.ForeignKey
+	groupedFKKeys      []string
+	fkColumnsByTable   map[string]map[string]bool
+	relationshipSchema erd.Schema
+	positionsByTable   map[string]erd.EntityPosition
+	layoutWidth        int
 }
 
 func NewERDCanvas(graph erd.Graph, settings app.ERDSettings, callbacks ERDCanvasCallbacks) *ERDCanvas {
@@ -62,20 +67,38 @@ func (canvas *ERDCanvas) SetGraph(graph erd.Graph) {
 	if !canvas.hasEntity(canvas.selected) {
 		canvas.selected = graph.Root
 	}
-	canvas.rebuildLayout()
-	canvas.reserveSelfReferenceSpace()
 	canvas.groupedFKs = groupGraphForeignKeys(graph.Relationships)
+	canvas.groupedFKKeys = sortedForeignKeyGroupKeys(canvas.groupedFKs)
+	canvas.fkColumnsByTable = buildFKColumnsByTable(graph.Relationships)
+	schema := erd.Schema{Database: graph.Database, ForeignKeys: append([]erd.ForeignKey(nil), graph.Relationships...)}
+	for _, entity := range graph.Entities {
+		schema.Tables = append(schema.Tables, entity.Table)
+	}
+	canvas.relationshipSchema = schema
+	canvas.rebuildLayout()
 	if canvas.viewportReady {
 		canvas.keepSelectedVisible()
 	}
+}
+
+func (canvas *ERDCanvas) maxEntityWidth() int {
+	_, _, width, _ := canvas.GetInnerRect()
+	if width <= 0 {
+		return 48
+	}
+	return max(16, min(48, width-6))
 }
 
 func (canvas *ERDCanvas) rebuildLayout() {
 	canvas.layout = erd.LayoutGraph(canvas.graph, erd.LayoutOptions{
 		ShowColumns: canvas.showCols, ShowDataTypes: canvas.showDataTypes,
 		ShowNullability: canvas.showNullability, ShowKeyMarkers: canvas.showKeyMarkers,
-		MaxEntityWidth: 48,
+		MaxEntityWidth: canvas.maxEntityWidth(),
 	})
+	canvas.positionsByTable = make(map[string]erd.EntityPosition, len(canvas.layout.Entities))
+	for _, position := range canvas.layout.Entities {
+		canvas.positionsByTable[erdTableKey(position.Table.Schema, position.Table.Name)] = position
+	}
 	canvas.reserveSelfReferenceSpace()
 }
 
@@ -138,6 +161,11 @@ func (canvas *ERDCanvas) Draw(screen tcell.Screen) {
 	if innerWidth < 1 || innerHeight < 1 {
 		return
 	}
+	if innerWidth != canvas.layoutWidth {
+		canvas.layoutWidth = innerWidth
+		canvas.rebuildLayout()
+		innerX, innerY, innerWidth, innerHeight = canvas.GetInnerRect()
+	}
 	if !canvas.viewportReady {
 		canvas.viewportReady = true
 		canvas.keepSelectedVisible()
@@ -174,9 +202,10 @@ func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position 
 	}
 	for dx := 0; dx < position.Width; dx++ {
 		top, bottom := '─', '─'
-		if dx == 0 {
+		switch dx {
+		case 0:
 			top, bottom = '┌', '└'
-		} else if dx == position.Width-1 {
+		case position.Width - 1:
 			top, bottom = '┐', '┘'
 		}
 		write(dx, 0, top)
@@ -196,7 +225,7 @@ func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position 
 		canvas.drawString(screen, clip, x+1, y+1, position.Width-2, fmt.Sprintf("… %d columns folded", len(position.Table.Columns)), style)
 		return
 	}
-	fkColumns := canvas.fkColumns(position.Table)
+	fkColumns := canvas.fkColumnsByTable[erdTableKey(position.Table.Schema, position.Table.Name)]
 	for index, column := range position.Table.Columns {
 		row := index + 1
 		if row >= position.Height-1 {
@@ -231,19 +260,10 @@ func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position 
 }
 
 func (canvas *ERDCanvas) drawRelationships(screen tcell.Screen, clip erdClip) {
-	positions := make(map[string]erd.EntityPosition, len(canvas.layout.Entities))
-	schema := erd.Schema{Database: canvas.graph.Database, ForeignKeys: append([]erd.ForeignKey(nil), canvas.graph.Relationships...)}
-	for _, position := range canvas.layout.Entities {
-		positions[erdTableKey(position.Table.Schema, position.Table.Name)] = position
-		schema.Tables = append(schema.Tables, position.Table)
-	}
-	keys := make([]string, 0, len(canvas.groupedFKs))
-	for key := range canvas.groupedFKs {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	positions := canvas.positionsByTable
+	schema := canvas.relationshipSchema
 	style := tcell.StyleDefault.Foreground(app.Styles.TertiaryTextColor).Background(app.Styles.PrimitiveBackgroundColor)
-	for _, key := range keys {
+	for _, key := range canvas.groupedFKKeys {
 		foreignKeys := canvas.groupedFKs[key]
 		if len(foreignKeys) == 0 {
 			continue
@@ -300,9 +320,10 @@ func (canvas *ERDCanvas) drawConnection(screen tcell.Screen, clip erdClip, from,
 	} else {
 		for y := endY; y <= startY; y++ {
 			glyph := '│'
-			if y == startY {
+			switch y {
+			case startY:
 				glyph = '┘'
-			} else if y == endY {
+			case endY:
 				glyph = '┌'
 			}
 			canvas.setCell(screen, clip, clip.X+channelX-canvas.panX, clip.Y+y-canvas.panY, glyph, style)
@@ -478,19 +499,38 @@ func (canvas *ERDCanvas) captureInput(event *tcell.EventKey) *tcell.EventKey {
 }
 
 func (canvas *ERDCanvas) moveSelection(delta int) {
-	if len(canvas.graph.Entities) == 0 {
+	refs := make([]erd.TableRef, 0, len(canvas.layout.Entities))
+	for _, position := range canvas.layout.Entities {
+		refs = append(refs, erd.TableRef{Schema: position.Table.Schema, Name: position.Table.Name})
+	}
+	if len(refs) == 0 {
+		for _, entity := range canvas.graph.Entities {
+			refs = append(refs, erd.TableRef{Schema: entity.Table.Schema, Name: entity.Table.Name})
+		}
+	}
+	if len(refs) == 0 {
 		return
 	}
+	sort.SliceStable(refs, func(i, j int) bool {
+		a := canvas.positionsByTable[erdTableKey(refs[i].Schema, refs[i].Name)]
+		b := canvas.positionsByTable[erdTableKey(refs[j].Schema, refs[j].Name)]
+		if a.Y != b.Y {
+			return a.Y < b.Y
+		}
+		if a.X != b.X {
+			return a.X < b.X
+		}
+		return erdTableKey(refs[i].Schema, refs[i].Name) < erdTableKey(refs[j].Schema, refs[j].Name)
+	})
 	index := 0
-	for i, entity := range canvas.graph.Entities {
-		if entity.Table.Schema == canvas.selected.Schema && entity.Table.Name == canvas.selected.Name {
+	for i, ref := range refs {
+		if ref.Schema == canvas.selected.Schema && ref.Name == canvas.selected.Name {
 			index = i
 			break
 		}
 	}
-	index = (index + delta + len(canvas.graph.Entities)) % len(canvas.graph.Entities)
-	entity := canvas.graph.Entities[index].Table
-	canvas.selected = erd.TableRef{Schema: entity.Schema, Name: entity.Name}
+	index = (index + delta + len(refs)) % len(refs)
+	canvas.selected = refs[index]
 	canvas.keepSelectedVisible()
 }
 
@@ -533,13 +573,17 @@ func (canvas *ERDCanvas) hasEntity(ref erd.TableRef) bool {
 	return false
 }
 
-func (canvas *ERDCanvas) fkColumns(table erd.Table) map[string]bool {
-	result := make(map[string]bool)
-	for _, fk := range canvas.graph.Relationships {
-		if fk.FromSchema == table.Schema && fk.FromTable == table.Name {
-			for _, pair := range fk.Pairs {
-				result[pair.From] = true
-			}
+func buildFKColumnsByTable(keys []erd.ForeignKey) map[string]map[string]bool {
+	result := make(map[string]map[string]bool)
+	for _, fk := range keys {
+		tableKey := erdTableKey(fk.FromSchema, fk.FromTable)
+		columns := result[tableKey]
+		if columns == nil {
+			columns = make(map[string]bool)
+			result[tableKey] = columns
+		}
+		for _, pair := range fk.Pairs {
+			columns[pair.From] = true
 		}
 	}
 	return result
@@ -552,6 +596,15 @@ func groupGraphForeignKeys(keys []erd.ForeignKey) map[string][]erd.ForeignKey {
 		result[group] = append(result[group], key)
 	}
 	return result
+}
+
+func sortedForeignKeyGroupKeys(grouped map[string][]erd.ForeignKey) []string {
+	keys := make([]string, 0, len(grouped))
+	for key := range grouped {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func erdTableKey(schema, name string) string { return schema + "\x00" + name }
