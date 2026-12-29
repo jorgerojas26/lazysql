@@ -2,12 +2,12 @@ package app
 
 import (
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
 
 	cmd "github.com/jorgerojas26/lazysql/commands"
+	"github.com/jorgerojas26/lazysql/helpers/logger"
 	"github.com/jorgerojas26/lazysql/keymap"
 	"github.com/jorgerojas26/lazysql/models"
 )
@@ -322,14 +322,14 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 						}
 						if fallbackAvailable {
 							updated[i].Key = fallbackKey
-							log.Printf("keymap: %v conflicts with %s in %s; using the default ERD key instead", bind.Key, other.Cmd, groupName)
+							logger.Warn("keymap: ERD shortcut conflicts; using the default ERD key instead", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
 						} else {
 							updated = append(updated[:i], updated[i+1:]...)
-							log.Printf("keymap: %v conflicts with %s in %s; ERD shortcut disabled", bind.Key, other.Cmd, groupName)
+							logger.Warn("keymap: ERD shortcut conflicts; disabled", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
 						}
 					} else {
 						updated = append(updated[:i], updated[i+1:]...)
-						log.Printf("keymap: %v is already assigned to %s in %s; ERD shortcut disabled", bind.Key, other.Cmd, groupName)
+						logger.Warn("keymap: ERD shortcut key already assigned; disabled", map[string]any{"key": bind.Key.String(), "conflict": other.Cmd.String(), "group": groupName})
 					}
 					break
 				}
@@ -363,7 +363,7 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 							drop = j
 							preserved = left
 						}
-						log.Printf("keymap: %v assigned to %s in %s; disabling conflicting default %s", left.Key, preserved.Cmd, groupName, updated[drop].Cmd)
+						logger.Warn("keymap: explicit shortcut disables conflicting default", map[string]any{"key": left.Key.String(), "assigned": preserved.Cmd.String(), "disabled": updated[drop].Cmd.String(), "group": groupName})
 						updated = append(updated[:drop], updated[drop+1:]...)
 						resolved = true
 						break
@@ -373,10 +373,55 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 					break
 				}
 			}
+			if !hasKeymapCommand(updated, cmd.ERDClose) {
+				fallbackKey := erdCloseFallbackKey(updated)
+				description := "Close ERD viewer"
+				for _, defaultBind := range defaults {
+					if defaultBind.Cmd == cmd.ERDClose {
+						description = defaultBind.Description
+						break
+					}
+				}
+				updated = append(updated, Bind{Key: fallbackKey, Cmd: cmd.ERDClose, Description: description})
+				logger.Warn("keymap: ERD close shortcut reassigned to keep the viewer closable", map[string]any{"key": fallbackKey.String(), "group": groupName})
+			}
 		}
 
 		Keymaps.Groups[groupKey] = updated
 	}
 
 	return nil
+}
+
+func hasKeymapCommand(binds Map, command cmd.Command) bool {
+	for _, bind := range binds {
+		if bind.Cmd == command {
+			return true
+		}
+	}
+	return false
+}
+
+func erdCloseFallbackKey(binds Map) Key {
+	used := make(map[Key]bool, len(binds))
+	for _, bind := range binds {
+		used[bind.Key] = true
+	}
+	candidates := []Key{{Char: 'q'}, {Char: 'Q'}, {Code: tcell.KeyCtrlQ}, {Char: 'x'}, {Char: 'X'}}
+	for _, key := range candidates {
+		if !used[key] {
+			return key
+		}
+	}
+	for r := 'a'; r <= 'z'; r++ {
+		key := Key{Char: r}
+		if !used[key] {
+			return key
+		}
+		upper := Key{Char: r - 'a' + 'A'}
+		if !used[upper] {
+			return upper
+		}
+	}
+	return Key{Char: 'q'}
 }

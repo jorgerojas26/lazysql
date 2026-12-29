@@ -130,3 +130,11 @@ func TestLayoutGraphFoldsColumnsWithoutRemovingEntities(t *testing.T) {
 		t.Fatalf("column folding did not change box height: folded=%+v expanded=%+v", folded, expanded)
 	}
 }
+
+func TestCenterLayerUsesConfiguredGap(t *testing.T) {
+	positions := []EntityPosition{{Height: 2}, {Height: 2}}
+	centerLayer(positions, []int{0, 1}, 20, 5)
+	if positions[0].Y != 5 || positions[1].Y != 12 {
+		t.Fatalf("centered layer positions = %+v, want Y=5 and Y=12", positions)
+	}
+}

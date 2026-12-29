@@ -536,3 +536,39 @@ func TestERDDetailDefaultsDoNotOverrideExistingCustomKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestERDCloseRemainsAvailableWhenEscIsRemapped(t *testing.T) {
+	original := append(Map(nil), Keymaps.Groups[ERDGroup]...)
+	t.Cleanup(func() { Keymaps.Groups[ERDGroup] = original })
+	if err := ApplyKeymapConfig(models.KeymapConfig{"ERD": {"ERDToggleColumns": "Esc"}}); err != nil {
+		t.Fatal(err)
+	}
+	group := Keymaps.Group(ERDGroup)
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyEscape, 0, 0)); got != cmd.ERDToggleColumns {
+		t.Fatalf("Esc resolved to %s, want ERDToggleColumns", got)
+	}
+	closeBind := Bind{}
+	found := false
+	for _, bind := range group {
+		if bind.Cmd == cmd.ERDClose {
+			closeBind = bind
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("ERDClose was dropped after remapping Esc")
+	}
+	if closeBind.Key == (Key{Code: tcell.KeyEscape}) {
+		t.Fatal("ERDClose kept the conflicting Esc binding")
+	}
+	var event *tcell.EventKey
+	if closeBind.Key.Char != 0 {
+		event = tcell.NewEventKey(tcell.KeyRune, closeBind.Key.Char, 0)
+	} else {
+		event = tcell.NewEventKey(closeBind.Key.Code, 0, 0)
+	}
+	if got := group.Resolve(event); got != cmd.ERDClose {
+		t.Fatalf("fallback key %s resolved to %s", closeBind.Key.String(), got)
+	}
+}

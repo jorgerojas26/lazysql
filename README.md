@@ -829,7 +829,7 @@ Keybindings are scoped to the focused UI group. For example, `d` deletes a row i
 
 Group names are case-insensitive (`Home`, `home`, and `HOME` all work).
 
-Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`, `Sidebar`, `QueryPreview`, `QueryHistory`, `JSONViewer`.
+Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`, `Sidebar`, `QueryPreview`, `QueryHistory`, `JSONViewer`, `ERD`.
 
 ### Default Keybindings
 

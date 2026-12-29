@@ -143,7 +143,7 @@ func WriteMermaidFile(ctx context.Context, destination string, graph Graph, over
 		return err
 	}
 	if strings.TrimSpace(destination) == "" {
-		return errors.New("Mermaid destination path is required")
+		return errors.New("mermaid destination path is required")
 	}
 	content, err := RenderMermaid(graph)
 	if err != nil {
@@ -161,11 +161,11 @@ func WriteMermaidFile(ctx context.Context, destination string, graph Graph, over
 	defer os.Remove(temporaryPath)
 
 	if _, err := temporary.WriteString(content); err != nil {
-		temporary.Close()
+		_ = temporary.Close()
 		return fmt.Errorf("write Mermaid file: %w", err)
 	}
 	if err := temporary.Sync(); err != nil {
-		temporary.Close()
+		_ = temporary.Close()
 		return fmt.Errorf("sync Mermaid file: %w", err)
 	}
 	if err := temporary.Close(); err != nil {

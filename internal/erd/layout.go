@@ -156,8 +156,8 @@ func LayoutGraph(graph Graph, options LayoutOptions) DiagramLayout {
 	}
 	positions[rootIndex].Y = (maxLayerHeight - root.Height) / 2
 	for depth := 1; depth <= maxDepth; depth++ {
-		centerLayer(positions, left[depth], maxLayerHeight)
-		centerLayer(positions, right[depth], maxLayerHeight)
+		centerLayer(positions, left[depth], maxLayerHeight, entityGap)
+		centerLayer(positions, right[depth], maxLayerHeight, entityGap)
 	}
 
 	layout := DiagramLayout{Entities: positions, Height: maxLayerHeight}
@@ -229,15 +229,11 @@ func layerHeight(positions []EntityPosition, indices []int, gap int) int {
 	return height
 }
 
-func centerLayer(positions []EntityPosition, indices []int, height int) {
-	layer := layerHeight(positions, indices, defaultEntityGap)
+func centerLayer(positions []EntityPosition, indices []int, height, gap int) {
 	if len(indices) == 0 {
 		return
 	}
-	gap := positions[indices[0]].Y
-	if len(indices) > 1 {
-		gap = (positions[indices[1]].Y - positions[indices[0]].Y - positions[indices[0]].Height)
-	}
+	layer := layerHeight(positions, indices, gap)
 	start := (height - layer) / 2
 	for _, index := range indices {
 		positions[index].Y = start
