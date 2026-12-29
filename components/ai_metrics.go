@@ -17,7 +17,13 @@ type aiMetricTotals struct {
 }
 
 func (session *aiSession) makeRequest(text string) ai.Request {
-	request := ai.Request{History: append([]ai.ChatMessage(nil), session.history...), HistoryTruncated: session.historyOmitted, Dialect: session.table.DBDriver.GetProvider(), Database: session.database, CurrentTable: session.current, Prompt: text, SelectedSQL: session.selection.text, EditorSQL: session.selection.original, Schemas: append([]string(nil), session.schemas...)}
+	history := make([]ai.ChatMessage, 0, len(session.history))
+	for _, message := range session.history {
+		if !message.Notice {
+			history = append(history, message)
+		}
+	}
+	request := ai.Request{History: history, HistoryTruncated: session.historyOmitted, Dialect: session.table.DBDriver.GetProvider(), Database: session.database, CurrentTable: session.current, Prompt: text, SelectedSQL: session.selection.text, EditorSQL: session.selection.original, Schemas: append([]string(nil), session.schemas...)}
 	if request.SelectedSQL == request.EditorSQL {
 		request.EditorSQL = ""
 	}

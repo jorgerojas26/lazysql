@@ -225,7 +225,7 @@ func (table *ResultsTable) openAIPrompt() {
 	session.show()
 	client, err := ai.New(config)
 	if err != nil {
-		session.showResponse("AI setup", err.Error(), true)
+		session.showNotice(err.Error(), true)
 		return
 	}
 	session.client = client
@@ -311,7 +311,7 @@ func (session *aiSession) stop() {
 	if session.input.GetText() == "" {
 		session.input.SetText(session.lastSent)
 	}
-	session.showResponse("Stopped", "Generation stopped.", false)
+	session.showNotice("Generation stopped.", false)
 	session.refreshControls()
 	session.focus(session.input)
 }
@@ -407,7 +407,7 @@ func (session *aiSession) sendRequest(text string, request ai.Request) {
 	session.startedRound = 0
 	session.currentMetrics = ai.RequestMetrics{}
 	session.input.SetText("")
-	session.showResponse("Discovering", "Finding relevant schema…", false)
+	session.showStatus("Finding relevant schema…")
 	session.refreshControls()
 	schemas := slices.Clone(request.Schemas)
 	loader := session.table.schemaMetadataLoader()
@@ -446,21 +446,21 @@ func (session *aiSession) finish(run uint64, result ai.Result, err error) {
 			if errors.Is(err, context.DeadlineExceeded) {
 				text = "Generation timed out. Try again."
 			}
-			session.showResponse("Error", text, true)
+			session.showNotice(text, true)
 			if session.input.GetText() == "" {
 				session.input.SetText(session.lastSent)
 			}
 		} else if result.Missing != "" {
-			session.showResponse("Schema unavailable", result.Missing, true)
+			session.showNotice(result.Missing, true)
 		} else if result.Clarification != "" {
-			session.showResponse("Question", result.Clarification, false)
+			session.showAnswer(result.Clarification)
 			session.input.SetPlaceholder("Your answer…")
 		} else {
 			if result.SQL != "" {
 				session.result = result
 				session.showPreview()
 			} else {
-				session.showResponse("AI", result.Message, false)
+				session.showAnswer(result.Message)
 			}
 			session.input.SetPlaceholder("Ask a follow-up…")
 		}

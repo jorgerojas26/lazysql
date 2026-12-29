@@ -109,6 +109,28 @@ func TestAIClarificationReplyUsesConversationHistory(t *testing.T) {
 	}
 }
 
+func TestAINoticesAreShownButNotResentToTheModel(t *testing.T) {
+	session := newAILayoutSession(t)
+	session.appendMessage(ai.ChatMessage{Role: "user", Text: "Find active users"})
+	session.showNotice("Generation stopped.", false)
+	session.showNotice("OpenCode Go authentication failed; check your subscription API key", true)
+	session.appendMessage(ai.ChatMessage{Role: "assistant", SQL: "SELECT 1;"})
+	request := session.makeRequest("Run it again")
+	if len(request.History) != 2 || request.History[0].Text != "Find active users" || request.History[1].SQL != "SELECT 1;" {
+		t.Fatalf("notices entered request history: %+v", request.History)
+	}
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "Generation stopped.") || strings.Contains(string(encoded), "authentication failed") {
+		t.Fatal("notices were serialized into the model request")
+	}
+	if len(session.history) != 4 {
+		t.Fatal("notices disappeared from the transcript")
+	}
+}
+
 func TestAIContextIsMeasuredOnDemand(t *testing.T) {
 	session := newAILayoutSession(t)
 	session.measureContext()

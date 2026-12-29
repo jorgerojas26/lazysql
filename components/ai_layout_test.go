@@ -54,7 +54,7 @@ func TestAIChatLayoutAndScroll(t *testing.T) {
 			}
 		}
 	}
-	session.showResponse("Error", strings.Repeat("A readable diagnostic.\n", 50)+"LAST DETAIL", true)
+	session.showNotice(strings.Repeat("A readable diagnostic.\n", 50)+"LAST DETAIL", true)
 	session.focus(session.transcript)
 	screen.Clear()
 	mainPages.Draw(screen)

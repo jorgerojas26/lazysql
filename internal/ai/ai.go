@@ -41,6 +41,7 @@ type ChatMessage struct {
 	Database string `json:"database,omitempty"`
 	Warning  string `json:"warning,omitempty"`
 	Error    bool   `json:"error,omitempty"`
+	Notice   bool   `json:"-"`
 }
 
 type TableCatalog struct {

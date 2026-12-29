@@ -383,14 +383,23 @@ func (session *aiSession) renderChat() {
 	}
 }
 
-func (session *aiSession) showResponse(title, text string, failure bool) {
-	if session.busy && title == "Discovering" {
+func (session *aiSession) showStatus(text string) {
+	if session.busy {
 		session.status.SetText(text)
-		return
 	}
+}
+
+func (session *aiSession) showNotice(text string, failure bool) {
 	session.status.SetText("")
 	if text != "" {
-		session.appendMessage(ai.ChatMessage{Role: "assistant", Text: text, Error: failure})
+		session.appendMessage(ai.ChatMessage{Role: "assistant", Text: text, Error: failure, Notice: true})
+	}
+}
+
+func (session *aiSession) showAnswer(text string) {
+	session.status.SetText("")
+	if text != "" {
+		session.appendMessage(ai.ChatMessage{Role: "assistant", Text: text})
 	}
 }
 
@@ -408,7 +417,7 @@ func (session *aiSession) useResult(result ai.Result) {
 		return
 	}
 	if err := session.acceptResult(result); err != nil {
-		session.showResponse("Error", err.Error(), true)
+		session.showNotice(err.Error(), true)
 		session.refreshControls()
 		session.focus(session.input)
 	}
