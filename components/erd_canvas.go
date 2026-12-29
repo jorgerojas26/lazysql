@@ -17,6 +17,8 @@ import (
 type ERDCanvasCallbacks struct {
 	OnExpand                func(erd.TableRef)
 	OnExport                func()
+	OnDetails               func(erd.TableRef)
+	OnHelp                  func()
 	OnClose                 func()
 	OnDisplayOptionsChanged func(showDataTypes, showNullability bool)
 }
@@ -41,6 +43,7 @@ type ERDCanvas struct {
 	relationshipSchema erd.Schema
 	positionsByTable   map[string]erd.EntityPosition
 	layoutWidth        int
+	placeholder        string
 }
 
 func NewERDCanvas(graph erd.Graph, settings app.ERDSettings, callbacks ERDCanvasCallbacks) *ERDCanvas {
@@ -120,6 +123,8 @@ func (canvas *ERDCanvas) reserveSelfReferenceSpace() {
 	}
 }
 
+func (canvas *ERDCanvas) SetPlaceholder(text string) { canvas.placeholder = text }
+
 func (canvas *ERDCanvas) CurrentEntity() erd.TableRef { return canvas.selected }
 
 func (canvas *ERDCanvas) SelectEntity(ref erd.TableRef) {
@@ -172,6 +177,10 @@ func (canvas *ERDCanvas) Draw(screen tcell.Screen) {
 		innerX, innerY, innerWidth, innerHeight = canvas.GetInnerRect()
 	}
 	clip := erdClip{X: innerX, Y: innerY, Width: innerWidth, Height: innerHeight}
+	if len(canvas.layout.Entities) == 0 && canvas.placeholder != "" {
+		canvas.drawPlaceholder(screen, clip)
+		return
+	}
 	canvas.drawRelationships(screen, clip)
 	for _, position := range canvas.layout.Entities {
 		canvas.drawEntity(screen, clip, position)
@@ -180,6 +189,16 @@ func (canvas *ERDCanvas) Draw(screen tcell.Screen) {
 }
 
 type erdClip struct{ X, Y, Width, Height int }
+
+func (canvas *ERDCanvas) drawPlaceholder(screen tcell.Screen, clip erdClip) {
+	lines := strings.Split(canvas.placeholder, "\n")
+	style := tcell.StyleDefault.Foreground(app.Styles.SecondaryTextColor).Background(app.Styles.PrimitiveBackgroundColor)
+	startY := clip.Y + max((clip.Height-len(lines))/2, 0)
+	for index, line := range lines {
+		x := clip.X + max((clip.Width-runewidth.StringWidth(line))/2, 0)
+		canvas.drawString(screen, clip, x, startY+index, clip.Width, line, style)
+	}
+}
 
 func (canvas *ERDCanvas) drawEntity(screen tcell.Screen, clip erdClip, position erd.EntityPosition) {
 	x, y := clip.X+position.X-canvas.panX, clip.Y+position.Y-canvas.panY
@@ -454,6 +473,18 @@ func (canvas *ERDCanvas) setCell(screen tcell.Screen, clip erdClip, x, y int, ch
 }
 
 func (canvas *ERDCanvas) captureInput(event *tcell.EventKey) *tcell.EventKey {
+	if event.Key() == tcell.KeyRune && event.Rune() == 'q' {
+		if canvas.callbacks.OnClose != nil {
+			canvas.callbacks.OnClose()
+		}
+		return nil
+	}
+	if app.Keymaps.Group(app.HomeGroup).Resolve(event) == commands.HelpPopup {
+		if canvas.callbacks.OnHelp != nil {
+			canvas.callbacks.OnHelp()
+		}
+		return nil
+	}
 	command := app.Keymaps.Group(app.ERDGroup).Resolve(event)
 	switch command {
 	case commands.ERDSelectPrevious:
@@ -465,6 +496,11 @@ func (canvas *ERDCanvas) captureInput(event *tcell.EventKey) *tcell.EventKey {
 	case commands.ERDExpand:
 		if canvas.callbacks.OnExpand != nil {
 			canvas.callbacks.OnExpand(canvas.selected)
+		}
+		return nil
+	case commands.ERDDetails:
+		if canvas.callbacks.OnDetails != nil {
+			canvas.callbacks.OnDetails(canvas.selected)
 		}
 		return nil
 	case commands.ERDPanUp:

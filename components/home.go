@@ -591,6 +591,13 @@ func (home *Home) rightWrapperInputCapture(event *tcell.EventKey) *tcell.EventKe
 	return event
 }
 
+func (home *Home) showHelp() {
+	if home == nil || home.HelpModal == nil {
+		return
+	}
+	mainPages.AddPage(pageNameHelp, home.HelpModal, true, true)
+}
+
 func (home *Home) homeInputCapture(event *tcell.EventKey) *tcell.EventKey {
 	tab := home.TabbedPane.GetCurrentTab()
 
@@ -670,7 +677,7 @@ func (home *Home) homeInputCapture(event *tcell.EventKey) *tcell.EventKey {
 			return event
 		}
 
-		mainPages.AddPage(pageNameHelp, home.HelpModal, true, true)
+		home.showHelp()
 	case commands.SearchGlobal:
 		// Don't intercept Ctrl+P when the SQL editor is in insert mode
 		if table != nil && table.Editor != nil && app.App.GetFocus() == table.Editor && table.Editor.vimMode == VimModeInsert {

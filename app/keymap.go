@@ -90,7 +90,7 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 'q'}, Cmd: cmd.Quit, Description: "Quit"},
 		},
 		TreeGroup: {
-			Bind{Key: Key{Char: 'D'}, Cmd: cmd.ExportERD, Description: "View selected database/table ERD"},
+			Bind{Key: Key{Char: 'r'}, Cmd: cmd.ExportERD, Description: "View selected database/table ERD"},
 			Bind{Key: Key{Char: 'g'}, Cmd: cmd.GotoTop, Description: "Go to top"},
 			Bind{Key: Key{Char: 'G'}, Cmd: cmd.GotoBottom, Description: "Go to bottom"},
 			Bind{Key: Key{Code: tcell.KeyEnter}, Cmd: cmd.Execute, Description: "Open"},
@@ -121,6 +121,7 @@ var Keymaps = KeymapSystem{
 			Bind{Key: Key{Char: 't'}, Cmd: cmd.ERDToggleDataTypes, Description: "Show/hide ERD data types"},
 			Bind{Key: Key{Char: 'n'}, Cmd: cmd.ERDToggleNullability, Description: "Show/hide ERD nullability"},
 			Bind{Key: Key{Char: 'm'}, Cmd: cmd.ERDExportMermaid, Description: "Export current ERD graph as Mermaid"},
+			Bind{Key: Key{Char: 'i'}, Cmd: cmd.ERDDetails, Description: "Show selected entity details"},
 			Bind{Key: Key{Code: tcell.KeyEscape}, Cmd: cmd.ERDClose, Description: "Close ERD viewer"},
 		},
 		TreeFilterGroup: {
@@ -290,8 +291,8 @@ func ApplyKeymapConfig(keymaps models.KeymapConfig) error {
 			return err
 		}
 		if groupKey == TreeGroup {
-			// A pre-existing user binding to D takes precedence over the new
-			// default. Users can explicitly assign ExportERD another key.
+			// A pre-existing user binding takes precedence over the default.
+			// Users can explicitly assign ExportERD another key.
 			explicitERD := false
 			for name := range bindings {
 				if name == cmd.ExportERD.String() {

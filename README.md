@@ -672,13 +672,17 @@ This works in both records tables and SQL editor results. `y` is unchanged: it c
 ### View an entity relationship diagram
 
 1. Focus the database tree and select a database or table.
-2. Press `D` to open the ERD view.
+2. Press `r` to open the ERD view.
+
+Selecting a table opens the graphical diagram straight away. Selecting a database opens a searchable table picker; highlight a table and press `Enter` to load its diagram. Press `Esc` or `q` to cancel the picker. In every ERD screen `q` or `Esc` closes the current ERD view and `?` opens the keybinding help.
 
 Selecting a table opens a graphical terminal diagram: the selected table is highlighted and connected by lines to tables with declared incoming or outgoing foreign keys. It starts with direct relationships; select a related entity and press `Enter` to expand another level. Use `j`/`k` to select entities, the arrow keys to move the canvas, and `c` to fold or unfold columns. Press `m` to export the current graph as a Mermaid `.mmd` file. LazySQL asks before replacing an existing file. The export includes every column for the entities in the graph, even when columns are folded in the terminal.
 
 The graph uses a compact view by default: table and column names plus PK/FK/UQ markers. Press `t` to show or hide data types and `n` to show or hide nullability; the display is recalculated immediately and these preferences are saved. The diagram keeps complete metadata internally, and Mermaid exports retain types and nullability regardless of the visible options. Long labels are truncated only in the terminal view. Composite foreign-key columns retain their declared order. At connection ends, `1` means exactly one, `o` means zero or one, `*` means zero or many, and `?` means the metadata is insufficient; `×` marks multiple declared foreign keys. A foreign key cannot prove that a referenced row has any related rows, so the inverse minimum remains zero. Mermaid omits a relationship line when either end is unknown and writes a comment naming that FK instead of inventing a cardinality. PostgreSQL, MySQL/MariaDB, SQLite, and SQL Server show declared relationships. ClickHouse shows entities and columns without FK relationships. LazySQL reads catalog metadata only; it never reads row values or infers relations from column names. Views are excluded.
 
-Selecting a database opens a table browser with a table list, column details, and a relationship panel. The relationship panel labels the direction (`OUTGOING` or `INCOMING`), states the number of related rows per table row in both shorthand and plain language, and lists the FK column mapping and constraint name. `NULL ALLOWED` uses `Yes`/`No`, and column keys show `PK`, `FK`, and `UQ`. Selecting a table opens the graphical diagram instead. The database browser reads the full catalog; the selected-table diagram loads its direct neighborhood incrementally, and expanding an entity loads that entity's catalog metadata and direct neighbors.
+Inside the diagram, press `i` to open the details view for the selected entity: every column with `PK`/`FK`/`UQ` markers, data type, and nullability (`Yes`/`No`), followed by its relationships. The relationship details label the direction (`OUTGOING` or `INCOMING`), state the number of related rows per table row in both shorthand and plain language, and list the FK column mapping and constraint name. `Esc` or `i` closes the details view and returns to the diagram.
+
+The database picker reads the full catalog; the table diagram loads its direct neighborhood incrementally, and expanding an entity loads that entity's catalog metadata and direct neighbors. While the diagram loads, the canvas shows a centered loading status and the footer reports progress across layers and tables.
 
 Display preferences and initial relationship depth can be configured in `config.toml`:
 
@@ -699,7 +703,7 @@ Opening the view uses the configurable tree shortcut (the existing `ExportERD` c
 ExportERD = "Ctrl-G"
 ```
 
-`Ctrl-D` is assigned to `PageNext` in the tree. If an ERD shortcut conflicts with an existing tree shortcut, LazySQL preserves the existing action, logs a warning, and uses `D` when available. The default `D` binding is disabled if your own tree keymap already assigns `D` to another action.
+`Ctrl-D` is assigned to `PageNext` in the tree. If an ERD shortcut conflicts with an existing tree shortcut, LazySQL preserves the existing action, logs a warning, and falls back to `r` when available. The default `r` binding is disabled if your own tree keymap already assigns `r` to another action.
 
 Viewer controls are configurable in their own group, separate from tree and table shortcuts:
 
@@ -716,6 +720,7 @@ ERDToggleColumns = "c"
 ERDToggleDataTypes = "t"
 ERDToggleNullability = "n"
 ERDExportMermaid = "m"
+ERDDetails = "i"
 ERDClose = "Esc"
 ```
 
@@ -879,7 +884,7 @@ Search = "Ctrl-F"
 
 For single character keys, use the character directly (e.g., `"q"`, `"G"`, `"1"`, `"/"`). For special keys, use the [tcell key name](https://github.com/gdamore/tcell/blob/v2.7.4/key.go#L83) (e.g., `"Enter"`, `"Esc"`, `"Ctrl-S"`). Only key names defined in tcell are supported.
 
-Keybindings are scoped to the focused UI group. For example, `d` deletes a row in the Table group, while `D` opens the ERD view in the Tree group. `Ctrl-D` pages down in the Tree group.
+Keybindings are scoped to the focused UI group. For example, `d` deletes a row in the Table group, while `r` opens the ERD view in the Tree group. `Ctrl-D` pages down in the Tree group.
 
 Group names are case-insensitive (`Home`, `home`, and `HOME` all work).
 
@@ -924,7 +929,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 
 | Default Key | Command | Description |
 | --- | --- | --- |
-| D | ExportERD | View ERD for selected database or table |
+| r | ExportERD | View ERD for selected database or table |
 | g | GotoTop | Go to top |
 | G | GotoBottom | Go to bottom |
 | Enter | Execute | Open |
@@ -958,6 +963,7 @@ Available groups: `Home`, `Connection`, `Tree`, `TreeFilter`, `Table`, `Editor`,
 | t | ERDToggleDataTypes | Show/hide ERD data types |
 | n | ERDToggleNullability | Show/hide ERD nullability |
 | m | ERDExportMermaid | Export current ERD graph as Mermaid |
+| i | ERDDetails | Show selected entity details |
 | Esc | ERDClose | Close ERD viewer |
 
 #### Tree Filter

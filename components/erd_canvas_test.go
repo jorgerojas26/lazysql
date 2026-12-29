@@ -209,6 +209,27 @@ func TestERDCanvasExpandsAndClosesThroughCallbacks(t *testing.T) {
 	}
 }
 
+func TestERDCanvasQuitAndHelpKeys(t *testing.T) {
+	table := erd.Table{Schema: "public", Name: "users"}
+	graph, err := erd.BuildGraph(erd.Schema{Tables: []erd.Table{table}}, erd.TableRef{Schema: table.Schema, Name: table.Name}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, helped := false, false
+	canvas := NewERDCanvas(graph, *app.DefaultERDSettings(), ERDCanvasCallbacks{
+		OnClose: func() { closed = true },
+		OnHelp:  func() { helped = true },
+	})
+	canvas.captureInput(tcell.NewEventKey(tcell.KeyRune, 'q', tcell.ModNone))
+	if !closed {
+		t.Fatal("q did not close the diagram")
+	}
+	canvas.captureInput(tcell.NewEventKey(tcell.KeyRune, '?', tcell.ModNone))
+	if !helped {
+		t.Fatal("? did not open help")
+	}
+}
+
 func TestERDCanvasReservesSpaceForSelfReferenceAtCanvasEdge(t *testing.T) {
 	table := erd.Table{Schema: "public", Name: "employees", Columns: []erd.Column{{Name: "id", Type: "integer"}, {Name: "manager_id", Type: "integer"}}, PrimaryKey: []string{"id"}}
 	graph, err := erd.BuildGraph(erd.Schema{

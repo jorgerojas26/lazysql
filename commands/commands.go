@@ -109,6 +109,7 @@ const (
 	ERDToggleDataTypes
 	ERDToggleNullability
 	ERDExportMermaid
+	ERDDetails
 	ERDClose
 
 	// Foreign keys
@@ -304,6 +305,8 @@ func (c Command) String() string {
 		return "ERDToggleNullability"
 	case ERDExportMermaid:
 		return "ERDExportMermaid"
+	case ERDDetails:
+		return "ERDDetails"
 	case ERDClose:
 		return "ERDClose"
 	case ForeignKeyJump:

@@ -418,29 +418,29 @@ func TestExportERDDefaultAndExistingTreeBinding(t *testing.T) {
 	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
 	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
 	group := Keymaps.Groups[TreeGroup]
-	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
-		t.Fatalf("D resolves to %s", got)
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.ExportERD {
+		t.Fatalf("r resolves to %s", got)
 	}
-	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "D"}}); err != nil {
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "r"}}); err != nil {
 		t.Fatal(err)
 	}
 	group = Keymaps.Groups[TreeGroup]
-	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.GotoTop {
-		t.Fatalf("custom D resolves to %s", got)
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.GotoTop {
+		t.Fatalf("custom r resolves to %s", got)
 	}
 }
 
 func TestExportERDConfigurable(t *testing.T) {
 	original := append(Map(nil), Keymaps.Groups[TreeGroup]...)
 	t.Cleanup(func() { Keymaps.Groups[TreeGroup] = original })
-	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "D", "ExportERD": "Ctrl-G"}}); err != nil {
+	if err := ApplyKeymapConfig(models.KeymapConfig{"Tree": {"GotoTop": "r", "ExportERD": "Ctrl-G"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := Keymaps.Groups[TreeGroup].Resolve(tcell.NewEventKey(tcell.KeyCtrlG, 0, 0)); got != cmd.ExportERD {
 		t.Fatalf("Ctrl-G resolves to %s", got)
 	}
-	if got := Keymaps.Groups[TreeGroup].Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.GotoTop {
-		t.Fatalf("D resolves to %s", got)
+	if got := Keymaps.Groups[TreeGroup].Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.GotoTop {
+		t.Fatalf("r resolves to %s", got)
 	}
 }
 
@@ -454,7 +454,7 @@ func TestExportERDConflictFallsBackAndPreservesExistingTreeKey(t *testing.T) {
 	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'g', 0)); got != cmd.GotoTop {
 		t.Fatalf("existing g binding resolves to %s", got)
 	}
-	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.ExportERD {
 		t.Fatalf("ERD fallback resolves to %s", got)
 	}
 }
@@ -469,7 +469,7 @@ func TestExportERDCtrlDConflictFallsBackAndPreservesPageNext(t *testing.T) {
 	if got := group.Resolve(tcell.NewEventKey(tcell.KeyCtrlD, 0, 0)); got != cmd.PageNext {
 		t.Fatalf("Ctrl-D should remain PageNext, got %s", got)
 	}
-	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+	if got := group.Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.ExportERD {
 		t.Fatalf("ERD fallback resolves to %s", got)
 	}
 }
@@ -483,7 +483,7 @@ func TestERDViewerKeymapIsConfigurableAndScoped(t *testing.T) {
 	if got := Keymaps.Group(ERDGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'x', 0)); got != cmd.ERDExportMermaid {
 		t.Fatalf("custom ERD export key resolved to %s", got)
 	}
-	if got := Keymaps.Group(TreeGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'D', 0)); got != cmd.ExportERD {
+	if got := Keymaps.Group(TreeGroup).Resolve(tcell.NewEventKey(tcell.KeyRune, 'r', 0)); got != cmd.ExportERD {
 		t.Fatalf("adding the ERD viewer group changed the tree shortcut: %s", got)
 	}
 }

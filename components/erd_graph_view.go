@@ -32,11 +32,14 @@ func newERDGraphView(ctx context.Context, home *Home, database string, schema er
 	view.canvas = NewERDCanvas(graph, app.App.ERDSettings(), ERDCanvasCallbacks{
 		OnExpand:                view.expand,
 		OnExport:                view.openExportDialog,
+		OnDetails:               view.openDetails,
+		OnHelp:                  view.showHelp,
 		OnClose:                 view.close,
 		OnDisplayOptionsChanged: view.displayOptionsChanged,
 	})
+	view.loading = true
 	view.footer = tview.NewTextView().SetTextColor(app.Styles.SecondaryTextColor)
-	view.updateFooter("Ready")
+	view.updateFooter("Loading relationships…")
 	view.page = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(view.canvas, 0, 1, true).
 		AddItem(view.footer, 3, 0, false)
@@ -44,9 +47,29 @@ func newERDGraphView(ctx context.Context, home *Home, database string, schema er
 	return view
 }
 
+func (view *erdGraphView) setLoading(status string) {
+	if len(view.graph.Entities) == 0 {
+		view.canvas.SetPlaceholder(status)
+	}
+	view.updateFooter(status)
+	App.ForceDraw()
+}
+
+func (view *erdGraphView) failed(err error) {
+	view.loading = false
+	message := "Could not load ERD: " + err.Error()
+	if len(view.graph.Entities) == 0 {
+		view.canvas.SetPlaceholder(message)
+	}
+	view.updateFooter(message)
+	App.ForceDraw()
+}
+
 func (view *erdGraphView) loaded(schema erd.Schema, graph erd.Graph) {
+	view.loading = false
 	view.schema = schema
 	view.graph = graph
+	view.canvas.SetPlaceholder("")
 	view.canvas.SetGraph(graph)
 	view.updateFooter(fmt.Sprintf("%d entities · %d relations", len(graph.Entities), len(graph.Relationships)))
 	App.ForceDraw()
@@ -65,11 +88,50 @@ func (view *erdGraphView) updateFooter(status string) {
 		erdKeyForCommand(commands.ERDExpand), erdKeyForCommand(commands.ERDPanUp), erdKeyForCommand(commands.ERDPanDown),
 		erdKeyForCommand(commands.ERDPanLeft), erdKeyForCommand(commands.ERDPanRight),
 		erdKeyForCommand(commands.ERDToggleColumns))
-	details := fmt.Sprintf("%s types:%s · %s null:%s · %s export · %s close · 1 exact/o optional/* many/? unknown",
+	details := fmt.Sprintf("%s types:%s · %s null:%s · %s details · %s export · %s close · 1 exact/o optional/* many/? unknown",
 		erdKeyForCommand(commands.ERDToggleDataTypes), typesState,
 		erdKeyForCommand(commands.ERDToggleNullability), nullabilityState,
+		erdKeyForCommand(commands.ERDDetails),
 		erdKeyForCommand(commands.ERDExportMermaid), erdKeyForCommand(commands.ERDClose))
 	view.footer.SetText(status + "\n" + navigation + "\n" + details)
+}
+
+func (view *erdGraphView) openDetails(ref erd.TableRef) {
+	if view == nil || view.ctx.Err() != nil || mainPages.HasPage(pageNameERDDetail) {
+		return
+	}
+	var table erd.Table
+	for _, entity := range view.schema.Tables {
+		if entity.Schema == ref.Schema && entity.Name == ref.Name {
+			table = entity
+			break
+		}
+	}
+	schema := view.schema
+	if table.Name == "" {
+		for _, entity := range view.graph.Entities {
+			if entity.Table.Schema == ref.Schema && entity.Table.Name == ref.Name {
+				table = entity.Table
+				break
+			}
+		}
+	}
+	if table.Name == "" {
+		return
+	}
+	detail := newERDDetailView(schema, table, func() {
+		mainPages.RemovePage(pageNameERDDetail)
+		App.SetFocus(view.canvas)
+	}, view.showHelp)
+	mainPages.AddPage(pageNameERDDetail, detail, true, true)
+	App.SetFocus(detail.text)
+}
+
+func (view *erdGraphView) showHelp() {
+	if view == nil || view.home == nil {
+		return
+	}
+	view.home.showHelp()
 }
 
 func (view *erdGraphView) displayOptionsChanged(showDataTypes, showNullability bool) {
@@ -111,6 +173,7 @@ func (view *erdGraphView) close() {
 	if view.cancel != nil {
 		view.cancel()
 	}
+	mainPages.RemovePage(pageNameERDDetail)
 	mainPages.RemovePage(pageNameERDExportConfirm)
 	mainPages.RemovePage(pageNameERDExportForm)
 	mainPages.RemovePage(pageNameERDView)
@@ -126,7 +189,7 @@ func (view *erdGraphView) expand(ref erd.TableRef) {
 	ctx, cancel := context.WithCancel(view.ctx)
 	view.loadCancel = cancel
 	view.loading = true
-	view.updateFooter("Loading relationships…")
+	view.updateFooter("Loading relationships for " + displayERDTableName(view.database, ref.Schema, ref.Name) + "…")
 	existing := view.schema
 	nextDepth := view.graph.Depth + 1
 	go func() {
@@ -147,6 +210,7 @@ func (view *erdGraphView) expand(ref erd.TableRef) {
 			view.loading = false
 			cancel()
 			if err != nil {
+				view.loading = false
 				view.updateFooter("Expansion failed: " + err.Error())
 				return
 			}

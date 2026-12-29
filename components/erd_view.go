@@ -3,7 +3,6 @@ package components
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -11,29 +10,19 @@ import (
 	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/app"
+	"github.com/jorgerojas26/lazysql/commands"
 	"github.com/jorgerojas26/lazysql/drivers"
 	"github.com/jorgerojas26/lazysql/internal/erd"
 )
 
-const pageNameERDView = "ERDView"
+const (
+	pageNameERDView   = "ERDView"
+	pageNameERDPicker = "ERDPicker"
+	pageNameERDDetail = "ERDDetail"
+)
 
-type erdBrowser struct {
-	*tview.Flex
-	schema       erd.Schema
-	tables       []erd.Table
-	list         *tview.List
-	columns      *tview.TextView
-	relations    *tview.TextView
-	footer       *tview.TextView
-	focusTargets []tview.Primitive
-	focusIndex   int
-	onClose      func()
-}
-
-const erdBrowserControls = "j/k or ↑/↓: tables · Tab: panel · Esc/q: close"
-
-// showERD opens an in-app, scrollable view. An empty tableName means the full
-// database; otherwise the view contains the table and its direct FK neighbors.
+// showERD opens the ERD graph for a table. An empty tableName means the
+// database was selected, so a table picker is shown first.
 func (home *Home) showERD(database, tableSchema, tableName string) {
 	if database == "" {
 		return
@@ -45,18 +34,26 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 	if tableName != "" {
 		root := erd.TableRef{Schema: tableSchema, Name: tableName}
 		graphView := newERDGraphView(ctx, home, database, erd.Schema{Database: database}, erd.Graph{Database: database, Root: root}, cancel)
-		graphView.updateFooter("Loading relationships… · Esc: close")
+		graphView.setLoading("Loading relationships for " + displayERDTableName(database, root.Schema, root.Name) + "…")
 		mainPages.AddPage(pageNameERDView, graphView.page, true, true)
 		App.SetFocus(graphView.canvas)
 		go func() {
-			schema, graph, err := home.loadERDGraph(ctx, database, root, app.App.ERDSettings().InitialDepth)
+			progress := func(p erdLoadProgress) {
+				text := describeERDLoadProgress(database, p)
+				App.QueueUpdateDraw(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					graphView.setLoading(text)
+				})
+			}
+			schema, graph, err := home.loadERDGraph(ctx, database, root, app.App.ERDSettings().InitialDepth, progress)
 			App.QueueUpdateDraw(func() {
 				if ctx.Err() != nil {
 					return
 				}
 				if err != nil {
-					graphView.updateFooter("Could not load ERD: " + err.Error())
-					App.ForceDraw()
+					graphView.failed(err)
 					return
 				}
 				graphView.loaded(schema, graph)
@@ -64,16 +61,22 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 		}()
 		return
 	}
-	browser := newERDBrowser(erd.Schema{Database: database}, tableSchema, tableName)
-	browser.footer.SetText("Loading metadata… · Esc/q: close")
-	mainPages.AddPage(pageNameERDView, browser, true, true)
-	App.SetFocus(browser.list)
-	browser.onClose = func() {
+
+	closePicker := func() {
+		mainPages.RemovePage(pageNameERDPicker)
 		cancel()
 		if home.Tree != nil {
 			App.SetFocus(home.Tree)
 		}
 	}
+	picker := newERDPicker(database, func(ref erd.TableRef) {
+		mainPages.RemovePage(pageNameERDPicker)
+		cancel()
+		home.showERD(database, ref.Schema, ref.Name)
+	}, closePicker)
+	picker.onHelp = home.showHelp
+	mainPages.AddPage(pageNameERDPicker, picker, true, true)
+	App.SetFocus(picker.table)
 	go func() {
 		var schema erd.Schema
 		var err error
@@ -88,16 +91,37 @@ func (home *Home) showERD(database, tableSchema, tableName string) {
 				return
 			}
 			if err != nil {
-				browser.setError("Could not load ERD: " + err.Error())
+				picker.setStatus("Could not load ERD: " + err.Error())
 				return
 			}
-			browser.setSchema(schema)
-			cancel()
+			picker.setSchema(schema)
 		})
 	}()
 }
 
-func (home *Home) loadERDGraph(ctx context.Context, database string, root erd.TableRef, depth int) (erd.Schema, erd.Graph, error) {
+type erdLoadProgress struct {
+	Layer       int
+	TotalLayers int
+	Done        int
+	Total       int
+	Table       string
+}
+
+func describeERDLoadProgress(database string, progress erdLoadProgress) string {
+	if progress.Layer <= 1 && progress.Total <= 1 {
+		return "Loading relationships for " + displayERDTableName(database, "", progress.Table) + "…"
+	}
+	return fmt.Sprintf("Loading relationships · layer %d/%d · %d/%d tables", progress.Layer, progress.TotalLayers, min(progress.Done+1, progress.Total), progress.Total)
+}
+
+func (home *Home) loadERDGraph(ctx context.Context, database string, root erd.TableRef, depth int, progress func(erdLoadProgress)) (erd.Schema, erd.Graph, error) {
+	report := func(value erdLoadProgress) {
+		if progress != nil {
+			progress(value)
+		}
+	}
+	totalLayers := max(depth, 1)
+	report(erdLoadProgress{Layer: 1, TotalLayers: totalLayers, Total: 1, Table: root.Name})
 	schema, err := home.loadERDNeighborhood(ctx, database, root)
 	if err != nil {
 		return erd.Schema{}, erd.Graph{}, err
@@ -117,10 +141,11 @@ func (home *Home) loadERDGraph(ctx context.Context, database string, root erd.Ta
 		if len(frontier) == 0 {
 			break
 		}
-		for _, ref := range frontier {
+		for index, ref := range frontier {
 			if err := ctx.Err(); err != nil {
 				return erd.Schema{}, erd.Graph{}, err
 			}
+			report(erdLoadProgress{Layer: currentDepth + 1, TotalLayers: totalLayers, Done: index, Total: len(frontier), Table: ref.Name})
 			neighborhood, err := home.loadERDNeighborhood(ctx, database, ref)
 			if err != nil {
 				return erd.Schema{}, erd.Graph{}, err
@@ -138,165 +163,58 @@ func (home *Home) loadERDGraph(ctx context.Context, database string, root erd.Ta
 	return schema, graph, nil
 }
 
-func newERDBrowser(schema erd.Schema, selectedSchema, selectedName string) *erdBrowser {
-	list := tview.NewList().ShowSecondaryText(true).SetHighlightFullLine(true)
-	list.SetBorder(true).SetTitle("Tables")
-	columns := tview.NewTextView().SetDynamicColors(false).SetScrollable(true).SetWrap(true)
-	columns.SetBorder(true).SetTitle("Columns")
-	relations := tview.NewTextView().SetDynamicColors(false).SetScrollable(true).SetWrap(true)
-	relations.SetBorder(true).SetTitle("Relationships")
-	footer := tview.NewTextView().SetText(erdBrowserControls).SetTextColor(app.Styles.SecondaryTextColor)
-	right := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(columns, 0, 2, false).AddItem(relations, 0, 1, false)
-	body := tview.NewFlex().SetDirection(tview.FlexColumn).AddItem(list, 0, 1, true).AddItem(right, 0, 3, false)
-	page := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(body, 0, 1, true).AddItem(footer, 1, 0, false)
-	page.SetBorder(true).SetTitle("ERD · " + schema.Database)
-	browser := &erdBrowser{Flex: page, schema: schema, list: list, columns: columns, relations: relations, footer: footer, focusTargets: []tview.Primitive{list, columns, relations}}
-	list.SetChangedFunc(func(index int, _ string, _ string, _ rune) { browser.update(index) })
-	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if browser.handleSharedInput(event) == nil {
+type erdDetailView struct {
+	*tview.Flex
+	text *tview.TextView
+}
+
+func newERDDetailView(schema erd.Schema, table erd.Table, onClose, onHelp func()) *erdDetailView {
+	name := displayERDTableName(schema.Database, table.Schema, table.Name)
+	text := tview.NewTextView().SetScrollable(true).SetWrap(true)
+	text.SetBorder(true).SetTitle(" Details · " + name)
+	text.SetBorderColor(app.Styles.PrimaryTextColor)
+	content := "Columns\n" + formatERDEntity(schema, table) + "\nRelationships\n" + formatERDRelations(schema, table)
+	text.SetText(content)
+
+	hint := tview.NewTextView().
+		SetText(fmt.Sprintf("j/k scroll · %s/Esc close", erdKeyForCommand(commands.ERDDetails))).
+		SetTextAlign(tview.AlignCenter).
+		SetTextColor(app.Styles.TertiaryTextColor)
+
+	view := &erdDetailView{Flex: tview.NewFlex().SetDirection(tview.FlexRow), text: text}
+	view.AddItem(nil, 0, 1, false).
+		AddItem(tview.NewFlex().SetDirection(tview.FlexColumn).
+			AddItem(nil, 0, 1, false).
+			AddItem(tview.NewFlex().SetDirection(tview.FlexRow).
+				AddItem(text, 0, 1, true).
+				AddItem(hint, 1, 0, false), 0, 3, true).
+			AddItem(nil, 0, 1, false), 0, 3, true).
+		AddItem(nil, 0, 1, false)
+
+	text.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyEscape || event.Rune() == 'q' || app.Keymaps.Group(app.ERDGroup).Resolve(event) == commands.ERDDetails {
+			onClose()
 			return nil
 		}
-		if event.Key() == tcell.KeyRune && (event.Rune() == 'j' || event.Rune() == 'k') && len(browser.tables) > 0 {
-			delta := 1
-			if event.Rune() == 'k' {
-				delta = -1
+		if app.Keymaps.Group(app.HomeGroup).Resolve(event) == commands.HelpPopup {
+			if onHelp != nil {
+				onHelp()
 			}
-			next := list.GetCurrentItem() + delta
-			if next < 0 {
-				next = 0
+			return nil
+		}
+		if event.Key() == tcell.KeyRune && (event.Rune() == 'j' || event.Rune() == 'k') {
+			row, col := text.GetScrollOffset()
+			if event.Rune() == 'j' {
+				row++
+			} else if row > 0 {
+				row--
 			}
-			if next >= len(browser.tables) {
-				next = len(browser.tables) - 1
-			}
-			list.SetCurrentItem(next)
+			text.ScrollTo(row, col)
 			return nil
 		}
 		return event
 	})
-	for _, view := range []*tview.TextView{columns, relations} {
-		currentView := view
-		currentView.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-			if browser.handleSharedInput(event) == nil {
-				return nil
-			}
-			if event.Key() == tcell.KeyRune && (event.Rune() == 'j' || event.Rune() == 'k') {
-				row, col := currentView.GetScrollOffset()
-				if event.Rune() == 'j' {
-					row++
-				} else if row > 0 {
-					row--
-				}
-				currentView.ScrollTo(row, col)
-				return nil
-			}
-			return event
-		})
-	}
-	browser.setSchema(schema)
-	if selectedName != "" {
-		title := "ERD · " + schema.Database + " · " + displayERDTableName(schema.Database, selectedSchema, selectedName)
-		page.SetTitle(title)
-	}
-	if len(browser.tables) > 0 {
-		initial := 0
-		for index, table := range browser.tables {
-			if table.Schema == selectedSchema && table.Name == selectedName {
-				initial = index
-				break
-			}
-		}
-		list.SetCurrentItem(initial)
-		browser.update(initial)
-	}
-	return browser
-}
-
-func (browser *erdBrowser) setSchema(schema erd.Schema) {
-	browser.schema = schema
-	browser.tables = append([]erd.Table(nil), schema.Tables...)
-	sort.Slice(browser.tables, func(i, j int) bool {
-		return browser.tables[i].Schema+"\x00"+browser.tables[i].Name < browser.tables[j].Schema+"\x00"+browser.tables[j].Name
-	})
-	browser.list.Clear()
-	browser.list.SetTitle(fmt.Sprintf("Tables · %d", len(browser.tables)))
-	browser.footer.SetText(erdBrowserControls)
-	for _, table := range browser.tables {
-		links := 0
-		for _, fk := range browser.schema.ForeignKeys {
-			if (fk.FromSchema == table.Schema && fk.FromTable == table.Name) || (fk.ToSchema == table.Schema && fk.ToTable == table.Name) {
-				links++
-			}
-		}
-		browser.list.AddItem(displayERDTableName(browser.schema.Database, table.Schema, table.Name), fmt.Sprintf("%d columns · %d foreign keys", len(table.Columns), links), 0, nil)
-	}
-	if len(browser.tables) > 0 {
-		browser.list.SetCurrentItem(0)
-		browser.update(0)
-	} else {
-		browser.columns.SetText("No tables are visible in this database.")
-		browser.relations.SetText("No relationships")
-	}
-	browser.updateFocusBorders()
-}
-
-func (browser *erdBrowser) setError(message string) {
-	browser.columns.SetText(message)
-	browser.relations.SetText("")
-	browser.footer.SetText(erdBrowserControls)
-}
-
-func (browser *erdBrowser) handleSharedInput(event *tcell.EventKey) *tcell.EventKey {
-	switch event.Key() {
-	case tcell.KeyEscape:
-		browser.close()
-		return nil
-	case tcell.KeyTab:
-		browser.focusIndex = (browser.focusIndex + 1) % len(browser.focusTargets)
-		browser.updateFocusBorders()
-		App.SetFocus(browser.focusTargets[browser.focusIndex])
-		return nil
-	case tcell.KeyRune:
-		if event.Rune() == 'q' {
-			browser.close()
-			return nil
-		}
-	}
-	return event
-}
-
-func (browser *erdBrowser) close() {
-	mainPages.RemovePage(pageNameERDView)
-	if browser.onClose != nil {
-		browser.onClose()
-	}
-}
-
-func (browser *erdBrowser) updateFocusBorders() {
-	for index, target := range browser.focusTargets {
-		color := app.Styles.SecondaryTextColor
-		if index == browser.focusIndex {
-			color = app.Styles.PrimaryTextColor
-		}
-		switch primitive := target.(type) {
-		case *tview.List:
-			primitive.SetBorderColor(color)
-		case *tview.TextView:
-			primitive.SetBorderColor(color)
-		}
-	}
-}
-
-func (browser *erdBrowser) update(index int) {
-	if index < 0 || index >= len(browser.tables) {
-		return
-	}
-	table := browser.tables[index]
-	name := displayERDTableName(browser.schema.Database, table.Schema, table.Name)
-	browser.columns.SetTitle("Columns · " + name)
-	browser.columns.SetText(formatERDEntity(browser.schema, table))
-	browser.relations.SetTitle("Relationships · " + name)
-	browser.relations.SetText(formatERDRelations(browser.schema, table))
-	browser.relations.ScrollToBeginning()
+	return view
 }
 
 func formatERDEntity(schema erd.Schema, table erd.Table) string {
