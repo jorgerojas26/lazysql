@@ -36,7 +36,7 @@ func NewResultsTableMenu() *ResultsTableMenu {
 		state: state,
 	}
 
-	menu.SetBorder(true)
+	menu.SetBorderPadding(0, 0, 1, 1)
 
 	for i, item := range menuItems {
 		separator := " | "
@@ -90,16 +90,12 @@ func (menu *ResultsTableMenu) SetSelectedOption(option int) {
 }
 
 func (menu *ResultsTableMenu) SetBlur() {
-	menu.SetBorderColor(app.Styles.InverseTextColor)
-
 	for _, item := range menu.MenuItems {
 		item.SetTextColor(app.Styles.InverseTextColor)
 	}
 }
 
 func (menu *ResultsTableMenu) SetFocus() {
-	menu.SetBorderColor(app.Styles.PrimaryTextColor)
-
 	for i, item := range menu.MenuItems {
 		if i+1 == menu.GetSelectedOption() {
 			item.SetTextColor(app.Styles.SecondaryTextColor)

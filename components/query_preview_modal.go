@@ -57,15 +57,14 @@ func NewQueryPreviewModal(queries *[]models.DBDMLChange, dbdriver drivers.Driver
 	keybindings.SetDynamicColors(true)
 	keybindings.SetRegions(true)
 	keybindings.SetWrap(false)
-	keybindings.SetBorder(true)
-	keybindings.SetTitle(" Keybindings ")
+	keybindings.SetBorderPadding(0, 0, 1, 1)
 
 	for _, command := range app.Keymaps.Group(app.QueryPreviewGroup) {
 		keybindings.SetText(fmt.Sprintf("%s [%s](%s) [-]%s", keybindings.GetText(false), app.Styles.SecondaryTextColor, command.Key.String(), command.Description))
 	}
 
 	container.AddItem(table, 0, 1, true)
-	container.AddItem(keybindings, 3, 1, false)
+	container.AddItem(keybindings, 1, 0, false)
 
 	r := &QueryPreviewModal{
 		Primitive: modal(container),

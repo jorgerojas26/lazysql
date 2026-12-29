@@ -32,13 +32,13 @@ func NewThemePicker(onClose func()) *ThemePicker {
 		previousFocus:  app.App.GetFocus(),
 	}
 
-	picker.list.SetBorder(true).SetTitle(" Themes ")
+	picker.list.SetBorderPadding(0, 0, 1, 1)
 	picker.list.SetHighlightFullLine(true)
 	picker.list.SetSelectedStyle(tcell.StyleDefault.
 		Background(app.Styles.SecondaryTextColor).
 		Foreground(app.Styles.ContrastSecondaryTextColor))
 	picker.list.SetInputCapture(themePickerNavigationEvent)
-	picker.preview.SetBorder(true).SetTitle(" Live preview ")
+	picker.preview.SetBorderPadding(0, 0, 1, 1)
 	picker.preview.SetWrap(true)
 	picker.status.SetTextAlign(tview.AlignCenter)
 	picker.status.SetDynamicColors(true)
@@ -97,8 +97,16 @@ func NewThemePicker(onClose func()) *ThemePicker {
 		closePicker(true)
 	})
 
+	divider := tview.NewBox().SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		style := tcell.StyleDefault.Foreground(app.Styles.BorderColor).Background(app.Styles.PrimitiveBackgroundColor)
+		for row := y; row < y+height; row++ {
+			screen.SetContent(x, row, tview.Borders.Vertical, nil, style)
+		}
+		return x, y, width, height
+	})
 	content := tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(picker.list, 28, 0, true).
+		AddItem(divider, 1, 0, false).
 		AddItem(picker.preview, 0, 1, false)
 	panel := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(content, 0, 1, true).

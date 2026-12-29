@@ -102,12 +102,14 @@ func NewHomePage(connection models.Connection, dbdriver drivers.Driver) *Home {
 	go home.subscribeToTreeChanges()
 
 	leftWrapper.SetBorderColor(app.Styles.InverseTextColor)
+	tree.Wrapper.SetBorderColor(app.Styles.InverseTextColor)
 	leftWrapper.AddItem(tree.Wrapper, 0, 1, true)
 
 	if connection.ReadOnly {
-		leftWrapper.SetTitle(" [READ-ONLY] ")
-		leftWrapper.SetTitleColor(app.Styles.ReadOnlyColor)
-		leftWrapper.SetBorder(true)
+		tree.Wrapper.SetTitle(" [READ-ONLY] ")
+		tree.Wrapper.SetTitleColor(app.Styles.ReadOnlyColor)
+		rightWrapper.SetTitle(" [READ-ONLY] ")
+		rightWrapper.SetTitleColor(app.Styles.ReadOnlyColor)
 	}
 
 	rightWrapper.SetBorderColor(app.Styles.InverseTextColor)
@@ -397,6 +399,9 @@ func (home *Home) focusRightWrapper() {
 
 	home.RightWrapper.SetBorderColor(app.Styles.PrimaryTextColor)
 	home.LeftWrapper.SetBorderColor(app.Styles.InverseTextColor)
+	if home.Tree != nil && home.Tree.Wrapper != nil {
+		home.Tree.Wrapper.SetBorderColor(app.Styles.InverseTextColor)
+	}
 	home.TabbedPane.Highlight()
 	tab := home.TabbedPane.GetCurrentTab()
 
@@ -443,6 +448,9 @@ func (home *Home) focusLeftWrapper() {
 
 	home.RightWrapper.SetBorderColor(app.Styles.InverseTextColor)
 	home.LeftWrapper.SetBorderColor(app.Styles.PrimaryTextColor)
+	if home.Tree != nil && home.Tree.Wrapper != nil {
+		home.Tree.Wrapper.SetBorderColor(app.Styles.PrimaryTextColor)
+	}
 
 	tab := home.TabbedPane.GetCurrentTab()
 

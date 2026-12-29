@@ -33,45 +33,39 @@ func NewConnectionSelection(connectionForm *ConnectionForm, connectionPages *mod
 
 	newButton := tview.NewButton(fmt.Sprintf("[%s]N[-]ew", app.Styles.SecondaryTextColor))
 	newButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
-	newButton.SetBorder(true)
 
 	buttonsWrapper.AddItem(newButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	connectButton := tview.NewButton(fmt.Sprintf("[%s]C[-]onnect", app.Styles.SecondaryTextColor))
 	connectButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
-	connectButton.SetBorder(true)
 
 	buttonsWrapper.AddItem(connectButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	editButton := tview.NewButton(fmt.Sprintf("[%s]E[-]dit", app.Styles.SecondaryTextColor))
 	editButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
-	editButton.SetBorder(true)
 
 	buttonsWrapper.AddItem(editButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	deleteButton := tview.NewButton(fmt.Sprintf("[%s]D[-]elete", app.Styles.SecondaryTextColor))
 	deleteButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
-	deleteButton.SetBorder(true)
 
 	buttonsWrapper.AddItem(deleteButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	quitButton := tview.NewButton(fmt.Sprintf("[%s]Q[-]uit", app.Styles.SecondaryTextColor))
 	quitButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
-	quitButton.SetBorder(true)
 
 	buttonsWrapper.AddItem(quitButton, 0, 1, false)
-	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	statusText := tview.NewTextView()
 	statusText.SetBorderPadding(1, 1, 0, 0)
 
 	wrapper.AddItem(NewConnectionsTable(), 0, 1, true)
 	wrapper.AddItem(statusText, 4, 0, false)
-	wrapper.AddItem(buttonsWrapper, 3, 0, false)
+	wrapper.AddItem(buttonsWrapper, 1, 0, false)
 
 	cs := &ConnectionSelection{
 		Flex:       wrapper,

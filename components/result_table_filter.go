@@ -24,7 +24,6 @@ func NewResultsFilter() *ResultsTableFilter {
 		Input: tview.NewInputField(),
 		Label: tview.NewTextView(),
 	}
-	recordsFilter.SetBorder(true)
 	recordsFilter.SetDirection(tview.FlexRowCSS)
 	recordsFilter.SetTitleAlign(tview.AlignCenter)
 	recordsFilter.SetBorderPadding(0, 0, 1, 1)
@@ -102,28 +101,24 @@ func (filter *ResultsTableFilter) SetCurrentFilterUnsafe(whereClause string) {
 
 // Function to blur
 func (filter *ResultsTableFilter) RemoveHighlight() {
-	filter.SetBorderColor(app.Styles.InverseTextColor)
 	filter.Label.SetTextColor(app.Styles.InverseTextColor)
 	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
 	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) RemoveLocalHighlight() {
-	filter.SetBorderColor(app.Styles.InverseTextColor)
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
 	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
 	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) Highlight() {
-	filter.SetBorderColor(app.Styles.InverseTextColor)
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
 	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
 	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
 }
 
 func (filter *ResultsTableFilter) HighlightLocal() {
-	filter.SetBorderColor(app.Styles.PrimaryTextColor)
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
 	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
 	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)

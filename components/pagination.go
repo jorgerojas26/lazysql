@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/jorgerojas26/lazysql/app"
@@ -44,7 +45,21 @@ type Pagination struct {
 func NewPagination() *Pagination {
 	wrapper := tview.NewFlex()
 	wrapper.SetBorderPadding(0, 0, 1, 1)
-	wrapper.SetBorder(true)
+	wrapper.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		title := wrapper.GetTitle()
+		reserve := 0
+		if title != "" && width > 2 && height > 0 {
+			titleWidth := tview.TaggedStringWidth(title)
+			if titleWidth < width-2 {
+				tview.Print(screen, title, x+1, y, width-2, tview.AlignRight, app.Styles.TitleColor)
+				reserve = titleWidth
+			}
+		}
+		if width <= 2 {
+			return x, y, width, height
+		}
+		return x + 1, y, max(width-2-reserve, 0), height
+	})
 
 	textView := tview.NewTextView()
 	textView.SetText("0-0+ rows [# exact]")
@@ -268,7 +283,6 @@ func (pagination *Pagination) SetLoading(loading bool) {
 func (pagination *Pagination) SetLoadingText(text string) {
 	pagination.state.loading = false
 	pagination.textView.SetText(text).SetTextColor(app.Styles.SecondaryTextColor)
-	pagination.SetBorderColor(app.Styles.SecondaryTextColor)
 }
 
 func (pagination *Pagination) render() {
@@ -295,7 +309,6 @@ func (pagination *Pagination) render() {
 		color = app.Styles.SecondaryTextColor
 	}
 	pagination.textView.SetText(text).SetTextColor(color)
-	pagination.SetBorderColor(color)
 }
 
 func (pagination *Pagination) baseText() string {

@@ -52,6 +52,15 @@ func init() {
 	App.EnablePaste(true)
 	App.SetAfterDrawFunc(themeRenderer.recolor)
 
+	// Use single-line borders for focused primitives instead of tview's default
+	// double-line box-drawing characters; focus is indicated via border color.
+	tview.Borders.HorizontalFocus = tview.Borders.Horizontal
+	tview.Borders.VerticalFocus = tview.Borders.Vertical
+	tview.Borders.TopLeftFocus = tview.Borders.TopLeft
+	tview.Borders.TopRightFocus = tview.Borders.TopRight
+	tview.Borders.BottomLeftFocus = tview.Borders.BottomLeft
+	tview.Borders.BottomRightFocus = tview.Borders.BottomRight
+
 	// Start with the default theme; LoadConfig applies the configured one.
 	if err := ApplyTheme(ThemeConfig{}); err != nil {
 		panic(err)
