@@ -568,6 +568,18 @@ func (table *ResultsTable) subscribeToSidebarChanges(ch <-chan models.StateChang
 	}
 }
 
+func (table *ResultsTable) Clear() {
+	table.state.rawCellValues = map[*tview.TableCell]string{}
+	table.Table.Clear()
+}
+
+func (table *ResultsTable) RemoveRow(row int) {
+	for column := 0; column < table.GetColumnCount(); column++ {
+		delete(table.state.rawCellValues, table.GetCell(row, column))
+	}
+	table.Table.RemoveRow(row)
+}
+
 func (table *ResultsTable) AddRows(rows [][]string) {
 	if table.state.rawCellValues == nil {
 		table.state.rawCellValues = map[*tview.TableCell]string{}
@@ -3137,7 +3149,7 @@ func (table *ResultsTable) isBinaryColumn(columnIndex int) bool {
 		}
 		columnType, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(column[1])), "(")
 		switch columnType {
-		case "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob", "image":
+		case "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob", "image", "bytea", "fixedstring":
 			return true
 		}
 	}
@@ -3145,15 +3157,13 @@ func (table *ResultsTable) isBinaryColumn(columnIndex int) bool {
 }
 
 func (table *ResultsTable) setCellDisplayValue(cell *tview.TableCell, columnIndex int, raw string) {
-	if table.state.rawCellValues == nil {
-		table.state.rawCellValues = map[*tview.TableCell]string{}
-	}
 	text, binary := helpers.BinaryDisplayValue(raw)
 	if table.isBinaryColumn(columnIndex) {
 		binary = true
 		text = helpers.EncodeBinaryDisplayValue(raw)
 	}
 	if raw == "NULL&" || raw == "EMPTY&" || raw == "DEFAULT&" {
+		delete(table.state.rawCellValues, cell)
 		cell.SetText(strings.TrimSuffix(raw, "&"))
 		return
 	}
@@ -3162,11 +3172,23 @@ func (table *ResultsTable) setCellDisplayValue(cell *tview.TableCell, columnInde
 		return
 	}
 	if binary {
-		table.state.rawCellValues[cell] = raw
+		table.cacheRawCellValue(cell, raw, text)
 		cell.SetText(text)
 	} else {
+		table.cacheRawCellValue(cell, raw, raw)
 		cell.SetText(tview.Escape(raw))
 	}
+}
+
+func (table *ResultsTable) cacheRawCellValue(cell *tview.TableCell, raw, shown string) {
+	if raw == shown {
+		delete(table.state.rawCellValues, cell)
+		return
+	}
+	if table.state.rawCellValues == nil {
+		table.state.rawCellValues = map[*tview.TableCell]string{}
+	}
+	table.state.rawCellValues[cell] = raw
 }
 
 func (table *ResultsTable) editedCellValue(rowIndex, columnIndex int, text string) string {
@@ -3192,12 +3214,7 @@ func (table *ResultsTable) applyCellEdit(rowIndex, columnIndex int, value models
 		}
 	}
 	cell.SetText(tview.Escape(text))
-	if _, binary := table.state.rawCellValues[cell]; binary || table.isBinaryColumn(columnIndex) {
-		if table.state.rawCellValues == nil {
-			table.state.rawCellValues = map[*tview.TableCell]string{}
-		}
-		table.state.rawCellValues[cell] = value.Value.(string)
-	}
+	table.cacheRawCellValue(cell, value.Value.(string), text)
 	return value
 }
 
