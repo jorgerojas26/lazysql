@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 )
 
 type chatGPTClient struct {
@@ -117,6 +118,8 @@ func (service *chatGPTService) models(ctx context.Context) ([]Model, error) {
 }
 
 func ChatGPTModels(ctx context.Context) ([]Model, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	service, err := newChatGPTService()
 	if err != nil {
 		return nil, err

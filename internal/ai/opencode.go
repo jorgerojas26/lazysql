@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jorgerojas26/lazysql/models"
@@ -54,12 +53,7 @@ func newOpenCode(config models.AIConfig) (*openCodeClient, error) {
 	if key == "" {
 		return nil, fmt.Errorf("run lazysql ai login or set %s to your OpenCode Go subscription API key", env)
 	}
-	return &openCodeClient{thinking: config.Thinking, thinkingMode: config.ThinkingMode, thinkingBudget: config.ThinkingBudget, model: config.Model, format: config.APIFormat, key: key, session: uuid.NewString(), endpoint: endpoint, http: &http.Client{
-		Timeout: 90 * time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return errors.New("AI endpoint redirects are not allowed")
-		},
-	}}, nil
+	return &openCodeClient{thinking: config.Thinking, thinkingMode: config.ThinkingMode, thinkingBudget: config.ThinkingBudget, model: config.Model, format: config.APIFormat, key: key, session: uuid.NewString(), endpoint: endpoint, http: newAIHTTPClient()}, nil
 }
 
 func (client *openCodeClient) Step(ctx context.Context, instructions string, messages []Message, tools []Tool) (Turn, error) {

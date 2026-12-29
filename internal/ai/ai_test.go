@@ -2,6 +2,8 @@ package ai
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -64,5 +66,24 @@ func TestDiscoveryValidatesPromptBeforeCallingProvider(t *testing.T) {
 	}
 	if _, err := DiscoverSQL(context.Background(), client, Request{Prompt: strings.Repeat("x", 120000)}, nil); err != nil || calls != 1 {
 		t.Fatal("large context must reach provider")
+	}
+}
+
+func TestAIProviderClientsDoNotCapStreamingWithGlobalTimeouts(t *testing.T) {
+	service, err := newChatGPTService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, client := range map[string]*http.Client{"chatgpt": service.http, "discovery": newAIHTTPClient()} {
+		if client.Timeout != 0 {
+			t.Fatalf("%s client timeout=%v would cut long streams", name, client.Timeout)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Redirect(writer, request, "/elsewhere", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	if _, err := newAIHTTPClient().Get(server.URL); err == nil || !strings.Contains(err.Error(), "redirects are not allowed") {
+		t.Fatalf("redirect was not refused: %v", err)
 	}
 }

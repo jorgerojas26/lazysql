@@ -6,11 +6,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jorgerojas26/lazysql/models"
 )
 
 func AvailableModels(ctx context.Context, config models.AIConfig) ([]Model, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	return availableModels(ctx, ProviderLoginStatus(ctx, config), func(ctx context.Context, provider string) ([]Model, error) {
 		if provider == "chatgpt" {
 			return ChatGPTModels(ctx)

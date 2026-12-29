@@ -36,9 +36,7 @@ func newChatGPTService() (*chatGPTService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &chatGPTService{issuer: chatGPTIssuer, api: chatGPTResource, path: path, http: &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return errors.New("ChatGPT endpoint redirects are not allowed")
-	}}}, nil
+	return &chatGPTService{issuer: chatGPTIssuer, api: chatGPTResource, path: path, http: newAIHTTPClient()}, nil
 }
 
 type chatGPTDiscovery struct {
