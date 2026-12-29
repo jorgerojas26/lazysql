@@ -31,32 +31,36 @@ func NewConnectionSelection(connectionForm *ConnectionForm, connectionPages *mod
 
 	buttonsWrapper := tview.NewFlex().SetDirection(tview.FlexRowCSS)
 
+	buttonStyle := tcell.StyleDefault.
+		Background(app.Styles.EditorStatusBarBackgroundColor).
+		Foreground(app.Styles.EditorStatusBarTextColor)
+
 	newButton := tview.NewButton(fmt.Sprintf("[%s]N[-]ew", app.Styles.SecondaryTextColor))
-	newButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
+	newButton.SetStyle(buttonStyle)
 
 	buttonsWrapper.AddItem(newButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	connectButton := tview.NewButton(fmt.Sprintf("[%s]C[-]onnect", app.Styles.SecondaryTextColor))
-	connectButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
+	connectButton.SetStyle(buttonStyle)
 
 	buttonsWrapper.AddItem(connectButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	editButton := tview.NewButton(fmt.Sprintf("[%s]E[-]dit", app.Styles.SecondaryTextColor))
-	editButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
+	editButton.SetStyle(buttonStyle)
 
 	buttonsWrapper.AddItem(editButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	deleteButton := tview.NewButton(fmt.Sprintf("[%s]D[-]elete", app.Styles.SecondaryTextColor))
-	deleteButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
+	deleteButton.SetStyle(buttonStyle)
 
 	buttonsWrapper.AddItem(deleteButton, 0, 1, false)
 	buttonsWrapper.AddItem(nil, 1, 0, false)
 
 	quitButton := tview.NewButton(fmt.Sprintf("[%s]Q[-]uit", app.Styles.SecondaryTextColor))
-	quitButton.SetStyle(tcell.StyleDefault.Background(app.Styles.PrimitiveBackgroundColor).Foreground(app.Styles.PrimaryTextColor))
+	quitButton.SetStyle(buttonStyle)
 
 	buttonsWrapper.AddItem(quitButton, 0, 1, false)
 

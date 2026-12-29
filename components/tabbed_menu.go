@@ -19,13 +19,7 @@ func (h *Header) Draw(screen tcell.Screen) {
 	if width <= 0 || height <= 0 {
 		return
 	}
-	// Reserve the trailing column as a 1-cell gutter between tabs so the
-	// active pill stays symmetrical and the separator has equal spacing on
-	// both sides.
-	labelWidth := max(width-1, 0)
-	h.TextView.SetRect(x, y, labelWidth, height)
 	h.TextView.Draw(screen)
-	h.TextView.SetRect(x, y, width, height)
 
 	gutterStyle := tcell.StyleDefault.
 		Foreground(app.Styles.GraphicsColor).
@@ -138,6 +132,10 @@ func (t *TabbedPane) AppendTab(name string, content TabContent, reference string
 	textView := tview.NewTextView()
 	textView.SetText(name)
 	textView.SetTextAlign(tview.AlignCenter)
+	// Reserve the trailing column as a 1-cell gutter between tabs so the
+	// active pill stays symmetrical and the separator has equal spacing on
+	// both sides.
+	textView.SetBorderPadding(0, 0, 0, 1)
 	item := &Header{TextView: textView}
 
 	newTab := &Tab{
@@ -160,7 +158,7 @@ func (t *TabbedPane) AppendTab(name string, content TabContent, reference string
 		t.state.CurrentTab = newTab
 	}
 
-	t.headerWidths = append(t.headerWidths, len(newTab.Name)+3)
+	t.headerWidths = append(t.headerWidths, tview.TaggedStringWidth(tview.Escape(newTab.Name))+3)
 	t.rebuildHeaderStrip()
 
 	t.HighlightTabHeader(newTab)

@@ -70,9 +70,13 @@ func (table *ResultsTable) initColumnVisibility() {
 		table.Pagination.SetTitleAlign(tview.AlignRight)
 		table.Pagination.SetMouseCapture(func(action tview.MouseAction, event *tcell.EventMouse) (tview.MouseAction, *tcell.EventMouse) {
 			if action == tview.MouseLeftClick && table.Pagination.GetTitle() != "" {
-				x, y, width, _ := table.Pagination.GetRect()
+				x, y, width, height := table.Pagination.GetRect()
+				titleWidth := tview.TaggedStringWidth(table.Pagination.GetTitle())
+				if width <= 2 || height <= 0 || titleWidth >= width-2 {
+					return action, event
+				}
 				mouseX, mouseY := event.Position()
-				start := x + width - 1 - tview.TaggedStringWidth(table.Pagination.GetTitle())
+				start := x + width - 1 - titleWidth
 				if mouseY == y && mouseX >= max(x+1, start) && mouseX < x+width-1 {
 					table.showColumnVisibility()
 					return action, nil

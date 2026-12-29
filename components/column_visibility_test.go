@@ -32,7 +32,7 @@ func TestColumnVisibilityTableIntegration(t *testing.T) {
 	table.SetSelectable(true, true).SetFixed(1, 0).SetBorders(true)
 	table.SetInputCapture(table.tableInputCapture)
 	table.Page.AddPage("table", tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(table, 0, 1, true).AddItem(table.Pagination, 3, 0, false), true, true)
+		AddItem(table, 0, 1, true).AddItem(table.Pagination, 1, 0, false), true, true)
 	mainPages.AddPage("records", table.Page, true, true)
 	path := filepath.Join(t.TempDir(), "config.toml")
 	done := make(chan error, 1)
