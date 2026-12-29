@@ -2673,6 +2673,28 @@ func (table *ResultsTable) copyCellValue(rowIndex, columnIndex int, columnName s
 	text := cellText(cell)
 	reference, _ := cell.GetReference().(string)
 
+	changes := *table.state.listOfDBChanges
+	for i := len(changes) - 1; i >= 0; i-- {
+		change := changes[i]
+		if change.Type != models.DMLInsertType || len(change.PrimaryKeyInfo) == 0 || change.PrimaryKeyInfo[0].Value != reference {
+			continue
+		}
+		if index := valueIndex(change, columnName); index >= 0 {
+			return change.Values[index]
+		}
+	}
+
+	rowChange := table.changeOfRow(rowIndex)
+	for i := len(changes) - 1; i >= 0; i-- {
+		change := changes[i]
+		if change.Type != models.DMLUpdateType || !rowHasKey(change, rowChange, false) {
+			continue
+		}
+		if index := valueIndex(change, columnName); index >= 0 {
+			return change.Values[index]
+		}
+	}
+
 	// Editing a cell changes its text but not its reference, so the reference
 	// only counts while both still match.
 	if reference == text+"&" {
@@ -2683,18 +2705,6 @@ func (table *ResultsTable) copyCellValue(rowIndex, columnIndex int, columnName s
 			return models.CellValue{Type: models.Empty, Column: columnName, Value: text}
 		case "DEFAULT":
 			return models.CellValue{Type: models.Default, Column: columnName, Value: text}
-		}
-	}
-
-	// The cells of a row that is not saved yet refer to its pending insert.
-	for _, change := range *table.state.listOfDBChanges {
-		if change.Type != models.DMLInsertType || change.PrimaryKeyInfo[0].Value != reference {
-			continue
-		}
-		for _, value := range change.Values {
-			if value.Column == columnName {
-				return value
-			}
 		}
 	}
 
@@ -2715,13 +2725,20 @@ func (table *ResultsTable) duplicateRow() {
 	newRowTableIndex := row + 1 // table.GetRowCount()
 	newRowUUID := uuid.New().String()
 	newRow := make([]models.CellValue, len(dbColumns)-1)
+	hasValue := false
 
 	for i, column := range dbColumns {
 		if i != 0 { // Skip the first row because they are the column names (e.x "Field", "Type", "Null", "Key", "Default", "Extra")
 			newRow[i-1] = table.copyCellValue(row, i-1, column[0])
 			newRow[i-1].TableRowIndex = newRowTableIndex
 			newRow[i-1].TableColumnIndex = i
+			if newRow[i-1].Type != models.Default {
+				hasValue = true
+			}
 		}
+	}
+	if !hasValue {
+		return
 	}
 
 	newInsert := models.DBDMLChange{
