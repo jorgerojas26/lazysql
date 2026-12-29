@@ -26,6 +26,7 @@ const (
 	MetadataReferencingTables MetadataKind = "referencing_tables"
 	MetadataConstraints       MetadataKind = "constraints"
 	MetadataIndexes           MetadataKind = "indexes"
+	MetadataERDNeighborhood   MetadataKind = "erd_neighborhood"
 )
 
 var metadataKinds = []MetadataKind{

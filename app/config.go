@@ -24,6 +24,7 @@ type Config struct {
 	Keymaps         models.KeymapConfig                       `toml:"keymap"`
 	Theme           *ThemeConfig                              `toml:"theme,omitempty"`
 	Borders         *BorderConfig                             `toml:"borders,omitempty"`
+	ERD             *ERDSettings                              `toml:"erd,omitempty"`
 	HiddenColumns   map[string]map[string]map[string][]string `toml:"hidden_columns,omitempty"`
 }
 
@@ -44,6 +45,7 @@ func defaultConfig() *Config {
 			MaxQueryRows:                 models.DefaultMaxQueryRows,
 			SchemaBulkLoadThreshold:      models.DefaultSchemaBulkLoadThreshold,
 		},
+		ERD: DefaultERDSettings(),
 	}
 }
 
@@ -142,6 +144,9 @@ func LoadConfig(configFile string) error {
 	if App.config.AppConfig == nil {
 		App.config.AppConfig = defaultConfig().AppConfig
 	}
+	if App.config.ERD == nil {
+		App.config.ERD = DefaultERDSettings()
+	}
 
 	// Load global config
 	file, err := os.ReadFile(configFile)
@@ -198,6 +203,9 @@ func LoadConfig(configFile string) error {
 	}
 	if App.config.AppConfig.SchemaBulkLoadThreshold < 0 {
 		return fmt.Errorf("invalid application schema_bulk_load_threshold: must be non-negative")
+	}
+	if err := App.config.ERD.Validate(); err != nil {
+		return err
 	}
 
 	poolConfig, err := App.config.AppConfig.EffectiveConnectionPool(models.Connection{})
