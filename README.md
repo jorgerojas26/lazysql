@@ -220,6 +220,7 @@ The `[application]` section is used to define some app settings. Not all setting
 | schema_bulk_load_threshold | 200 | Maximum visible tables whose columns are eagerly loaded in bulk (0 = always lazy) |
 | max_open_connections | 8 | Maximum open connections for MySQL, PostgreSQL, and MSSQL (0 = use default 8) |
 | max_idle_connections | 8 | Maximum idle connections for MySQL, PostgreSQL, and MSSQL (0 = use default 8) |
+| filter_tree_on_search | false | Hide tree nodes that do not match the search, keeping the databases and schemas the matches belong to |
 
 `schema_bulk_load_threshold` limits eager autocomplete column loading to small
 visible schemas. `0` keeps all columns lazy; larger schemas still expose table

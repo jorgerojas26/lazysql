@@ -10,6 +10,9 @@ exact_count_threshold = 50000
 exact_count_timeout_ms = 200
 max_open_connections = 4
 max_idle_connections = 4
+# Hide tables that do not match the tree search. Left off so search keeps
+# highlighting matches instead of hiding the rest of the tree.
+# filter_tree_on_search = true
 
 # Border line style, see the Borders section of the README. Kept commented out
 # so the manual fixtures keep the default look.

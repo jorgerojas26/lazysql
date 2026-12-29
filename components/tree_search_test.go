@@ -6,6 +6,8 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+
+	"github.com/jorgerojas26/lazysql/app"
 )
 
 func newTreeSearchTestTree() *Tree {
@@ -509,5 +511,102 @@ func TestTreeSearchQualifiedRankingIncludesAncestors(t *testing.T) {
 	}
 	if tree.GetCurrentNode() != nodes[1] {
 		t.Fatal("initial focus ignores ancestor relevance")
+	}
+}
+
+// treeChildNames returns the text of a node's direct children, in order.
+func treeChildNames(node *tview.TreeNode) []string {
+	names := make([]string, 0)
+	for _, child := range node.GetChildren() {
+		names = append(names, child.GetText())
+	}
+	return names
+}
+
+func sameNames(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// withFilterTreeOnSearch turns the opt-in tree filter on for one test and
+// puts the previous setting back afterwards.
+func withFilterTreeOnSearch(t *testing.T) {
+	t.Helper()
+	config := app.App.Config()
+	previous := config.FilterTreeOnSearch
+	config.FilterTreeOnSearch = true
+	t.Cleanup(func() { config.FilterTreeOnSearch = previous })
+}
+
+func TestTreeSearchKeepsFullTreeUnlessFilteringIsConfigured(t *testing.T) {
+	tree := NewTree("", nil, nil)
+	tree.SetFocusFunc(nil)
+	schemaA := tview.NewTreeNode("schema_a")
+	schemaB := tview.NewTreeNode("schema_b")
+	tree.GetRoot().AddChild(schemaA)
+	tree.GetRoot().AddChild(schemaB)
+	schemaA.AddChild(tview.NewTreeNode("example_1"))
+	schemaA.AddChild(tview.NewTreeNode("what_im_looking_for"))
+	schemaB.AddChild(tview.NewTreeNode("example1"))
+	schemaB.AddChild(tview.NewTreeNode("unrelated"))
+
+	if app.App.Config().FilterTreeOnSearch {
+		t.Fatal("filter_tree_on_search defaults to on")
+	}
+	tree.Filter.SetText("exam")
+	if !sameNames(treeChildNames(schemaA), []string{"example_1", "what_im_looking_for"}) {
+		t.Fatalf("default search hid schema_a children: %v", treeChildNames(schemaA))
+	}
+	if !sameNames(treeChildNames(tree.GetRoot()), []string{"schema_a", "schema_b"}) {
+		t.Fatalf("default search hid a schema: %v", treeChildNames(tree.GetRoot()))
+	}
+}
+
+func TestTreeSearchFilterHidesNonMatchingNodesAndRestoresThem(t *testing.T) {
+	withFilterTreeOnSearch(t)
+	tree := NewTree("", nil, nil)
+	tree.SetFocusFunc(nil)
+	schemaA := tview.NewTreeNode("schema_a")
+	schemaB := tview.NewTreeNode("schema_b")
+	tree.GetRoot().AddChild(schemaA)
+	tree.GetRoot().AddChild(schemaB)
+	schemaA.AddChild(tview.NewTreeNode("example_1"))
+	schemaA.AddChild(tview.NewTreeNode("example2"))
+	schemaA.AddChild(tview.NewTreeNode("what_im_looking_for"))
+	schemaB.AddChild(tview.NewTreeNode("example1"))
+	schemaB.AddChild(tview.NewTreeNode("i_still_havent_found"))
+	schemaB.AddChild(tview.NewTreeNode("example3"))
+
+	tree.Filter.SetText("exam")
+	if !sameNames(treeChildNames(schemaA), []string{"example_1", "example2"}) {
+		t.Fatalf("schema_a = %v", treeChildNames(schemaA))
+	}
+	if !sameNames(treeChildNames(schemaB), []string{"example1", "example3"}) {
+		t.Fatalf("schema_b = %v", treeChildNames(schemaB))
+	}
+
+	// A search with no matches leaves the full tree, rather than hiding it all.
+	tree.Filter.SetText("zzz")
+	if !sameNames(treeChildNames(schemaA), []string{"example_1", "example2", "what_im_looking_for"}) {
+		t.Fatalf("no-match search hid schema_a: %v", treeChildNames(schemaA))
+	}
+
+	tree.Filter.SetText("exam")
+	tree.Filter.SetText("")
+	if !sameNames(treeChildNames(schemaA), []string{"example_1", "example2", "what_im_looking_for"}) {
+		t.Fatalf("clearing the search did not restore schema_a: %v", treeChildNames(schemaA))
+	}
+	if !sameNames(treeChildNames(schemaB), []string{"example1", "i_still_havent_found", "example3"}) {
+		t.Fatalf("clearing the search did not restore schema_b: %v", treeChildNames(schemaB))
+	}
+	if tree.state.childrenBeforeFilter != nil {
+		t.Fatal("cleared search still remembers hidden children")
 	}
 }

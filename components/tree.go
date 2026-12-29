@@ -27,6 +27,9 @@ type TreeState struct {
 	selectedTable         string
 	searchFoundNodes      []*tview.TreeNode
 	isFiltering           bool
+	// childrenBeforeFilter remembers every node's children while a search is
+	// hiding non-matching branches, so clearing the search puts them back.
+	childrenBeforeFilter map[*tview.TreeNode][]*tview.TreeNode
 }
 
 type Tree struct {
@@ -875,6 +878,7 @@ func (tree *Tree) search(searchText string) {
 	tree.state.currentFocusFoundNode = nil
 
 	if lowerSearchText == "" {
+		tree.restoreFilteredChildren()
 		rootNode.Walk(func(_, parent *tview.TreeNode) bool {
 			if parent != nil && parent != rootNode && parent.IsExpanded() {
 				parent.SetExpanded(false)
@@ -946,6 +950,76 @@ func (tree *Tree) search(searchText string) {
 		expandAncestors(bestNode, rootNode)
 		tree.SetCurrentNode(bestNode)
 		tree.state.currentFocusFoundNode = bestNode
+	}
+
+	tree.applySearchFilter(rootNode)
+}
+
+// filterTreeOnSearch reports whether search should hide non-matching nodes.
+// The setting is off unless config says otherwise, so existing trees keep
+// showing every node while search only highlights matches.
+func (tree *Tree) filterTreeOnSearch() bool {
+	if app.App == nil || app.App.Config() == nil {
+		return false
+	}
+	return app.App.Config().FilterTreeOnSearch
+}
+
+// applySearchFilter keeps matching nodes and the databases, schemas, and
+// sections they sit under, and hides everything else. With no matches it
+// leaves the tree alone, since there is nothing to narrow it to.
+func (tree *Tree) applySearchFilter(rootNode *tview.TreeNode) {
+	if !tree.filterTreeOnSearch() {
+		return
+	}
+	tree.restoreFilteredChildren()
+	if len(tree.state.searchFoundNodes) == 0 {
+		return
+	}
+
+	keep := map[*tview.TreeNode]bool{rootNode: true}
+	parentOf := map[*tview.TreeNode]*tview.TreeNode{}
+	rootNode.Walk(func(node, parent *tview.TreeNode) bool {
+		parentOf[node] = parent
+		return true
+	})
+	for _, node := range tree.state.searchFoundNodes {
+		for current := node; current != nil && !keep[current]; current = parentOf[current] {
+			keep[current] = true
+		}
+	}
+
+	saved := map[*tview.TreeNode][]*tview.TreeNode{}
+	var hide func(*tview.TreeNode)
+	hide = func(node *tview.TreeNode) {
+		children := node.GetChildren()
+		if len(children) == 0 {
+			return
+		}
+		original := append([]*tview.TreeNode(nil), children...)
+		saved[node] = original
+		visible := make([]*tview.TreeNode, 0, len(original))
+		for _, child := range original {
+			if keep[child] {
+				visible = append(visible, child)
+				hide(child)
+			}
+		}
+		node.SetChildren(visible)
+	}
+	hide(rootNode)
+	tree.state.childrenBeforeFilter = saved
+}
+
+// restoreFilteredChildren puts back the children hidden by the last search.
+func (tree *Tree) restoreFilteredChildren() {
+	saved := tree.state.childrenBeforeFilter
+	if len(saved) == 0 {
+		return
+	}
+	tree.state.childrenBeforeFilter = nil
+	for node, children := range saved {
+		node.SetChildren(children)
 	}
 }
 

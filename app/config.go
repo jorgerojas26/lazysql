@@ -45,6 +45,7 @@ func defaultConfig() *Config {
 			ExactCountTimeoutMS:          models.DefaultExactCountTimeoutMS,
 			MaxQueryRows:                 models.DefaultMaxQueryRows,
 			SchemaBulkLoadThreshold:      models.DefaultSchemaBulkLoadThreshold,
+			FilterTreeOnSearch:           false,
 		},
 		ERD: DefaultERDSettings(),
 	}
