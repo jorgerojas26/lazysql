@@ -14,12 +14,13 @@ import (
 	"github.com/jorgerojas26/lazysql/models"
 )
 
-func TestTreeMouseSelectionAfterScrolling(t *testing.T) {
+func newMouseTestTree(t *testing.T) (*Tree, tcell.SimulationScreen, []*tview.TreeNode) {
+	t.Helper()
 	screen := tcell.NewSimulationScreen("")
 	if err := screen.Init(); err != nil {
 		t.Fatal(err)
 	}
-	defer screen.Fini()
+	t.Cleanup(screen.Fini)
 	screen.SetSize(30, 5)
 
 	tree := &Tree{TreeView: tview.NewTreeView()}
@@ -32,9 +33,16 @@ func TestTreeMouseSelectionAfterScrolling(t *testing.T) {
 	}
 	tree.SetRoot(root).SetTopLevel(1).SetCurrentNode(nodes[0])
 	tree.SetRect(0, 0, 30, 5)
+	tree.Draw(screen)
+	return tree, screen, nodes
+}
+
+func TestTreeMouseSelectionAfterScrolling(t *testing.T) {
+	tree, screen, nodes := newMouseTestTree(t)
 	var selected *tview.TreeNode
 	tree.SetSelectedFunc(func(node *tview.TreeNode) { selected = node })
-	tree.Draw(screen)
+	nodeSelected := 0
+	nodes[7].SetSelectedFunc(func() { nodeSelected++ })
 	handler := tree.MouseHandler()
 	var focused tview.Primitive
 	focus := func(primitive tview.Primitive) { focused = primitive }
@@ -47,7 +55,7 @@ func TestTreeMouseSelectionAfterScrolling(t *testing.T) {
 	if focused != tree.TreeView {
 		t.Fatalf("focused %v, want the tree view", focused)
 	}
-	if selected != nil {
+	if selected != nil || nodeSelected != 0 {
 		t.Fatal("mouse-down must not activate a node")
 	}
 	if tree.GetCurrentNode() != nodes[7] {
@@ -57,6 +65,30 @@ func TestTreeMouseSelectionAfterScrolling(t *testing.T) {
 	handler(tview.MouseLeftClick, tcell.NewEventMouse(1, 0, tcell.Button1, tcell.ModNone), focus)
 	if selected != nodes[7] {
 		t.Fatalf("selected %v, want table7", selected)
+	}
+	if nodeSelected != 1 {
+		t.Fatalf("node selected %d times, want once", nodeSelected)
+	}
+}
+
+func TestTreeMouseDragReleaseOutsideDoesNotActivate(t *testing.T) {
+	tree, screen, nodes := newMouseTestTree(t)
+	var selected *tview.TreeNode
+	tree.SetSelectedFunc(func(node *tview.TreeNode) { selected = node })
+	handler := tree.MouseHandler()
+	focus := func(tview.Primitive) {}
+	for i := 0; i < 8; i++ {
+		handler(tview.MouseScrollDown, tcell.NewEventMouse(1, 1, tcell.WheelDown, tcell.ModNone), focus)
+		tree.Draw(screen)
+	}
+	handler(tview.MouseLeftDown, tcell.NewEventMouse(1, 0, tcell.Button1, tcell.ModNone), focus)
+	if tree.GetCurrentNode() != nodes[7] {
+		t.Fatal("mouse-down did not resolve the visible node")
+	}
+	tree.Draw(screen)
+	handler(tview.MouseLeftClick, tcell.NewEventMouse(1, 10, tcell.Button1, tcell.ModNone), focus)
+	if selected != nil {
+		t.Fatalf("selected %v after release outside the tree", selected)
 	}
 }
 
