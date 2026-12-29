@@ -24,17 +24,33 @@ func NewResultsFilter() *ResultsTableFilter {
 		Input: tview.NewInputField(),
 		Label: tview.NewTextView(),
 	}
+	filterBg := app.Styles.EditorStatusBarBackgroundColor
 	recordsFilter.SetDirection(tview.FlexRowCSS)
 	recordsFilter.SetTitleAlign(tview.AlignCenter)
 	recordsFilter.SetBorderPadding(0, 0, 1, 1)
+	recordsFilter.SetBackgroundColor(filterBg)
+	recordsFilter.SetDrawFunc(func(screen tcell.Screen, x, y, width, height int) (int, int, int, int) {
+		bgStyle := tcell.StyleDefault.Background(app.Styles.EditorStatusBarBackgroundColor)
+		for row := y; row < y+height; row++ {
+			for col := x; col < x+width; col++ {
+				screen.SetContent(col, row, ' ', nil, bgStyle)
+			}
+		}
+		if width <= 2 {
+			return x, y, width, height
+		}
+		return x + 1, y, width - 2, height
+	})
 
+	recordsFilter.Label.SetBackgroundColor(filterBg)
 	recordsFilter.Label.SetTextColor(app.Styles.TertiaryTextColor)
 	recordsFilter.Label.SetText("WHERE")
 	recordsFilter.Label.SetBorderPadding(0, 0, 0, 1)
 
+	recordsFilter.Input.SetBackgroundColor(filterBg)
 	recordsFilter.Input.SetPlaceholder("Enter a WHERE clause to filter the results")
-	recordsFilter.Input.SetPlaceholderStyle(tcell.StyleDefault.Foreground(app.Styles.PrimaryTextColor).Background(tview.Styles.PrimitiveBackgroundColor))
-	recordsFilter.Input.SetFieldBackgroundColor(app.Styles.PrimitiveBackgroundColor)
+	recordsFilter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
+	recordsFilter.Input.SetFieldBackgroundColor(filterBg)
 	recordsFilter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
 	recordsFilter.Input.SetDoneFunc(func(key tcell.Key) {
 		switch key {
@@ -101,25 +117,44 @@ func (filter *ResultsTableFilter) SetCurrentFilterUnsafe(whereClause string) {
 
 // Function to blur
 func (filter *ResultsTableFilter) RemoveHighlight() {
+	filter.applyStripBackground()
 	filter.Label.SetTextColor(app.Styles.InverseTextColor)
-	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
+	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
 	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) RemoveLocalHighlight() {
+	filter.applyStripBackground()
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
-	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
+	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
 	filter.Input.SetFieldTextColor(app.Styles.InverseTextColor)
 }
 
 func (filter *ResultsTableFilter) Highlight() {
+	filter.applyStripBackground()
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
-	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
+	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
 	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
 }
 
 func (filter *ResultsTableFilter) HighlightLocal() {
+	filter.applyStripBackground()
 	filter.Label.SetTextColor(app.Styles.TertiaryTextColor)
-	filter.Input.SetPlaceholderTextColor(app.Styles.InverseTextColor)
+	filter.Input.SetPlaceholderStyle(filterPlaceholderStyle())
 	filter.Input.SetFieldTextColor(app.Styles.PrimaryTextColor)
+}
+
+func (filter *ResultsTableFilter) applyStripBackground() {
+	filterBg := app.Styles.EditorStatusBarBackgroundColor
+	filter.SetBackgroundColor(filterBg)
+	filter.Label.SetBackgroundColor(filterBg)
+	filter.Input.SetBackgroundColor(filterBg)
+	filter.Input.SetFieldBackgroundColor(filterBg)
+}
+
+func filterPlaceholderStyle() tcell.Style {
+	return tcell.StyleDefault.
+		Foreground(app.Styles.EditorStatusBarTextColor).
+		Background(app.Styles.EditorStatusBarBackgroundColor).
+		Dim(true)
 }

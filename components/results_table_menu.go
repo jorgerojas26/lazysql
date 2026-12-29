@@ -39,31 +39,23 @@ func NewResultsTableMenu() *ResultsTableMenu {
 	menu.SetBorderPadding(0, 0, 1, 1)
 
 	for i, item := range menuItems {
-		separator := " | "
-		if i == len(menuItems)-1 {
-			separator = ""
-		}
-
-		text := fmt.Sprintf("%s [%d] %s", item, i+1, separator)
-		textview := tview.NewTextView().SetText(text)
+		label := fmt.Sprintf("%s [%d]", item, i+1)
+		textview := tview.NewTextView().SetText(label)
 
 		if i == 0 {
+			textview.SetTextColor(app.Styles.SecondaryTextColor)
+		} else {
 			textview.SetTextColor(app.Styles.PrimaryTextColor)
 		}
 
-		size := 15
-
-		switch item {
-		case menuConstraints:
-			size = 19
-		case menuForeignKeys:
-			size = 20
-		case menuIndexes:
-			size = 16
-		}
-
 		menu.MenuItems = append(menu.MenuItems, textview)
-		menu.AddItem(textview, size, 0, false)
+		menu.AddItem(textview, len(label), 0, false)
+
+		if i < len(menuItems)-1 {
+			sep := tview.NewTextView().SetText(" | ")
+			sep.SetTextColor(app.Styles.GraphicsColor)
+			menu.AddItem(sep, 3, 0, false)
+		}
 	}
 
 	return menu
@@ -76,16 +68,15 @@ func (menu *ResultsTableMenu) GetSelectedOption() int {
 
 func (menu *ResultsTableMenu) SetSelectedOption(option int) {
 	if menu.state.SelectedOption != option {
-
 		menu.state.SelectedOption = option
 
-		itemCount := menu.GetItemCount()
-
-		for i := 0; i < itemCount; i++ {
-			menu.GetItem(i).(*tview.TextView).SetTextColor(app.Styles.PrimaryTextColor)
+		for i, item := range menu.MenuItems {
+			if i+1 == option {
+				item.SetTextColor(app.Styles.SecondaryTextColor)
+			} else {
+				item.SetTextColor(app.Styles.PrimaryTextColor)
+			}
 		}
-
-		menu.GetItem(option - 1).(*tview.TextView).SetTextColor(app.Styles.SecondaryTextColor)
 	}
 }
 
