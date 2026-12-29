@@ -61,12 +61,11 @@ func TestSQLiteERDCompositeAndSelfReference(t *testing.T) {
 			t.Fatalf("implicit composite target order: %+v", fk)
 		}
 	}
-	text, err := erd.Render(schema)
-	if err != nil {
+	if err := schema.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(text, "──< 0..*") != 4 {
-		t.Fatalf("relationships: %s", text)
+	if len(schema.ForeignKeys) != 4 {
+		t.Fatalf("relationships: %+v", schema.ForeignKeys)
 	}
 }
 
@@ -278,7 +277,7 @@ func TestSQLiteERDCanceledAndIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := erd.Render(schema); err == nil {
+	if err := schema.Validate(); err == nil {
 		t.Fatal("expected incomplete metadata error")
 	}
 }
@@ -300,11 +299,7 @@ func TestSQLiteERDSpecialIdentifiers(t *testing.T) {
 	if len(schema.Tables) != 1 || schema.Tables[0].Name != "odd' table" || schema.Tables[0].Columns[1].Name != "say\"hi" {
 		t.Fatalf("identifier changed: %+v", schema)
 	}
-	text, err := erd.Render(schema)
-	if err != nil {
+	if err := schema.Validate(); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(text, `"id space"`) || !strings.Contains(text, `"say\"hi"`) {
-		t.Fatalf("original identifiers not displayed safely: %s", text)
 	}
 }

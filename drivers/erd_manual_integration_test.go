@@ -47,13 +47,13 @@ func TestERDManualFixtures(t *testing.T) {
 			defer func() {
 				switch d := driver.(type) {
 				case *Postgres:
-					d.Connection.Close()
+					_ = d.Connection.Close()
 				case *MySQL:
-					d.Connection.Close()
+					_ = d.Connection.Close()
 				case *SQLite:
-					d.Connection.Close()
+					_ = d.Connection.Close()
 				case *MSSQL:
-					d.Connection.Close()
+					_ = d.Connection.Close()
 				}
 			}()
 			loader := driver.(erd.Loader)
@@ -102,7 +102,7 @@ func TestERDManualFixtures(t *testing.T) {
 					break
 				}
 			}
-			if _, err := erd.Render(schema); err != nil {
+			if err := schema.Validate(); err != nil {
 				t.Fatal(err)
 			}
 		})

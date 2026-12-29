@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jorgerojas26/lazysql/internal/erd"
 	"github.com/jorgerojas26/lazysql/models"
 )
 
@@ -87,8 +86,8 @@ func TestClickHouse_Integration(t *testing.T) {
 	if len(erdSchema.Tables) != 2 || len(erdSchema.ForeignKeys) != 0 {
 		t.Fatalf("unexpected ClickHouse ERD metadata: %+v", erdSchema)
 	}
-	if _, err := erd.Render(erdSchema); err != nil {
-		t.Fatalf("Render ERD: %v", err)
+	if err := erdSchema.Validate(); err != nil {
+		t.Fatalf("Validate ERD: %v", err)
 	}
 
 	columns, err := db.GetTableColumns(context.Background(), database, "events")

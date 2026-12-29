@@ -2,9 +2,6 @@ package erd
 
 import (
 	"fmt"
-	"sort"
-	"strconv"
-	"strings"
 )
 
 // ConnectedSchema returns the selected table and all tables directly
@@ -45,75 +42,6 @@ func ConnectedSchema(schema Schema, tableSchema, tableName string) (Schema, erro
 		}
 	}
 	return result, nil
-}
-
-// Render creates a deterministic, scrollable, terminal-friendly ERD view.
-func Render(schema Schema) (string, error) {
-	if err := schema.Validate(); err != nil {
-		return "", err
-	}
-	tables := append([]Table(nil), schema.Tables...)
-	sort.Slice(tables, func(i, j int) bool { return tableKey(tables[i]) < tableKey(tables[j]) })
-	keys := append([]ForeignKey(nil), schema.ForeignKeys...)
-	sort.Slice(keys, func(i, j int) bool { return foreignKeySort(keys[i]) < foreignKeySort(keys[j]) })
-	var out strings.Builder
-	fmt.Fprintf(&out, "DATABASE  %s\nTABLES    %d\n\n", quoted(schema.Database), len(tables))
-	out.WriteString("ENTITIES\n")
-	fkColumns := map[string]bool{}
-	for _, fk := range keys {
-		for _, pair := range fk.Pairs {
-			fkColumns[fk.FromSchema+"\x00"+fk.FromTable+"\x00"+pair.From] = true
-		}
-	}
-	for i, table := range tables {
-		fmt.Fprintf(&out, "┌─ %s\n", qualifiedQuoted(table.Schema, table.Name))
-		if len(table.Columns) == 0 {
-			out.WriteString("│  (no visible columns)\n")
-		}
-		for _, column := range table.Columns {
-			markers := make([]string, 0, 2)
-			if contains(table.PrimaryKey, column.Name) {
-				markers = append(markers, "PK")
-			}
-			if fkColumns[table.Schema+"\x00"+table.Name+"\x00"+column.Name] {
-				markers = append(markers, "FK")
-			}
-			nullability := "NULL"
-			if !column.Nullable {
-				nullability = "NOT NULL"
-			}
-			if len(markers) > 0 {
-				fmt.Fprintf(&out, "│  %-5s %-24s %s  %s\n", strings.Join(markers, ","), quoted(column.Name), column.Type, nullability)
-			} else {
-				fmt.Fprintf(&out, "│        %-24s %s  %s\n", quoted(column.Name), column.Type, nullability)
-			}
-		}
-		out.WriteString("└────────────────────────\n")
-		if i < len(tables)-1 {
-			out.WriteByte('\n')
-		}
-	}
-	out.WriteString("\nRELATIONSHIPS\n")
-	if len(keys) == 0 {
-		out.WriteString("No declared foreign keys in this scope.\n")
-		return out.String(), nil
-	}
-	for _, fk := range keys {
-		cardinality, _ := Cardinality(schema, fk)
-		fmt.Fprintf(&out, "%s %s ──< %s %s  (%s)\n", qualifiedQuoted(fk.ToSchema, fk.ToTable), cardinality.SourceToTarget, cardinality.TargetToSource, qualifiedQuoted(fk.FromSchema, fk.FromTable), quoted(fk.Name))
-		for _, pair := range fk.Pairs {
-			fmt.Fprintf(&out, "    %s.%s  →  %s.%s\n", qualifiedQuoted(fk.FromSchema, fk.FromTable), quoted(pair.From), qualifiedQuoted(fk.ToSchema, fk.ToTable), quoted(pair.To))
-		}
-	}
-	return out.String(), nil
-}
-
-func quoted(value string) string { return strconv.Quote(value) }
-func qualifiedQuoted(schema, name string) string {
-	if schema == "" {
-		return quoted(name)
-	}
-	return quoted(schema) + "." + quoted(name)
 }
 
 func tableKey(table Table) string { return table.Schema + "\x00" + table.Name }
