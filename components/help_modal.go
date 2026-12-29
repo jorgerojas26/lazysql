@@ -23,6 +23,9 @@ type HelpModal struct {
 	Wrapper       *tview.Flex
 	KeybindGroups []KeybindGroup
 	LongestKey    string
+	ContentWidth  int
+	centerRow     *tview.Flex
+	drawnWidth    int
 }
 
 func NewHelpModal() *HelpModal {
@@ -49,8 +52,12 @@ func NewHelpModal() *HelpModal {
 			if len(bind.Key.String()) > len(modal.LongestKey) {
 				modal.LongestKey = bind.Key.String()
 			}
+			if len(bind.Description) > modal.ContentWidth {
+				modal.ContentWidth = len(bind.Description)
+			}
 		}
 	}
+	modal.ContentWidth += len(modal.LongestKey) + 3
 
 	modal.Table.SetBorder(true)
 	modal.Table.SetBorderColor(app.Styles.PrimaryTextColor)
@@ -67,13 +74,13 @@ func NewHelpModal() *HelpModal {
 
 	modal.Wrapper.SetDirection(tview.FlexRow)
 
+	modal.centerRow = tview.NewFlex().SetDirection(tview.FlexColumn).
+		AddItem(nil, 0, 1, false).
+		AddItem(modal.Wrapper, 0, 1, true).
+		AddItem(nil, 0, 1, false)
+
 	modal.AddItem(nil, 0, 1, false).
-		AddItem(
-			tview.NewFlex().SetDirection(tview.FlexColumn).
-				AddItem(nil, 0, 1, false).
-				AddItem(modal.Wrapper, 0, 1, true).
-				AddItem(nil, 0, 1, false),
-			0, 3, true).
+		AddItem(modal.centerRow, 0, 3, true).
 		AddItem(nil, 0, 1, false)
 
 	modal.Filter.SetDoneFunc(func(key tcell.Key) {
@@ -104,6 +111,16 @@ func NewHelpModal() *HelpModal {
 
 	return modal
 
+}
+
+func (modal *HelpModal) Draw(screen tcell.Screen) {
+	_, _, width, _ := modal.GetRect()
+	target := min(modal.ContentWidth, max(width-8, 0))
+	if target != modal.drawnWidth {
+		modal.drawnWidth = target
+		modal.centerRow.ResizeItem(modal.Wrapper, target, 0)
+	}
+	modal.Flex.Draw(screen)
 }
 
 func (modal *HelpModal) showSearchBar(show bool) {
