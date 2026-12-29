@@ -17,7 +17,7 @@ type erdNeighborhoodTestDriver struct {
 
 func (driver *erdNeighborhoodTestDriver) GetProvider() string { return drivers.DriverPostgres }
 
-func (driver *erdNeighborhoodTestDriver) GetERDNeighborhood(ctx context.Context, database string, table erd.TableRef) (erd.Schema, error) {
+func (driver *erdNeighborhoodTestDriver) GetERDNeighborhood(ctx context.Context, _ string, table erd.TableRef) (erd.Schema, error) {
 	if err := ctx.Err(); err != nil {
 		return erd.Schema{}, err
 	}
@@ -61,35 +61,6 @@ func TestLoadERDGraphHonorsConfiguredInitialDepthIncrementally(t *testing.T) {
 	}
 }
 
-func TestERDViewContentSupportsDatabaseAndConnectedTableScopes(t *testing.T) {
-	schema := erd.Schema{Database: "sales", Tables: []erd.Table{
-		{Schema: "public", Name: "customers", Columns: []erd.Column{{Name: "id", Type: "integer"}}, PrimaryKey: []string{"id"}},
-		{Schema: "public", Name: "orders", Columns: []erd.Column{{Name: "id", Type: "integer"}, {Name: "customer_id", Type: "integer"}}, PrimaryKey: []string{"id"}},
-		{Schema: "public", Name: "unrelated", Columns: []erd.Column{{Name: "id", Type: "integer"}}, PrimaryKey: []string{"id"}},
-	}, ForeignKeys: []erd.ForeignKey{{Name: "fk_orders_customers", FromSchema: "public", FromTable: "orders", ToSchema: "public", ToTable: "customers", Pairs: []erd.ColumnPair{{From: "customer_id", To: "id"}}}}}
-	allTitle, all, err := erdViewContent(schema, "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(allTitle, "sales") || len(all.Tables) != 3 {
-		t.Fatalf("database scope omitted tables: %#v", all.Tables)
-	}
-	tableTitle, connected, err := erdViewContent(schema, "public", "customers")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(tableTitle, "customers") || len(connected.Tables) != 2 {
-		t.Fatalf("wrong connected-table scope: %#v", connected.Tables)
-	}
-}
-
-func TestERDViewContentReportsUnknownSelectedTable(t *testing.T) {
-	_, _, err := erdViewContent(erd.Schema{Database: "sales", Tables: []erd.Table{{Name: "present"}}}, "", "missing")
-	if err == nil {
-		t.Fatal("expected unknown table error")
-	}
-}
-
 func TestERDDisplayOmitsRedundantDatabaseAndPublicSchema(t *testing.T) {
 	for _, tc := range []struct {
 		schema string
@@ -105,13 +76,6 @@ func TestERDDisplayOmitsRedundantDatabaseAndPublicSchema(t *testing.T) {
 		}
 	}
 
-	title, _, err := erdViewContent(erd.Schema{Database: "sales", Tables: []erd.Table{{Schema: "public", Name: "orders"}}}, "public", "orders")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(title, "sales") != 1 {
-		t.Fatalf("database name should appear only in the view title: %q", title)
-	}
 }
 
 func TestERDDetailsDoNotRepeatDatabaseName(t *testing.T) {

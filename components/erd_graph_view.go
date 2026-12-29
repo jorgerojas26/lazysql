@@ -27,7 +27,7 @@ type erdGraphView struct {
 	loading      bool
 }
 
-func newERDGraphView(home *Home, database string, schema erd.Schema, graph erd.Graph, ctx context.Context, cancel context.CancelFunc) *erdGraphView {
+func newERDGraphView(ctx context.Context, home *Home, database string, schema erd.Schema, graph erd.Graph, cancel context.CancelFunc) *erdGraphView {
 	view := &erdGraphView{home: home, database: database, schema: schema, graph: graph, ctx: ctx, cancel: cancel}
 	view.canvas = NewERDCanvas(graph, app.App.ERDSettings(), ERDCanvasCallbacks{
 		OnExpand:                view.expand,
@@ -42,6 +42,14 @@ func newERDGraphView(home *Home, database string, schema erd.Schema, graph erd.G
 		AddItem(view.footer, 3, 0, false)
 	view.page.SetBorder(true).SetTitle("ERD · " + database + " · " + displayERDTableName(database, graph.Root.Schema, graph.Root.Name))
 	return view
+}
+
+func (view *erdGraphView) loaded(schema erd.Schema, graph erd.Graph) {
+	view.schema = schema
+	view.graph = graph
+	view.canvas.SetGraph(graph)
+	view.updateFooter(fmt.Sprintf("%d entities · %d relations", len(graph.Entities), len(graph.Relationships)))
+	App.ForceDraw()
 }
 
 func (view *erdGraphView) updateFooter(status string) {
@@ -81,21 +89,30 @@ func erdKeyForCommand(command commands.Command) string {
 	return ""
 }
 
+func (view *erdGraphView) cancelExport() bool {
+	if view.exportCancel == nil {
+		return false
+	}
+	view.exportCancel()
+	view.exportCancel = nil
+	view.updateFooter("Export canceled")
+	App.ForceDraw()
+	return true
+}
+
 func (view *erdGraphView) close() {
+	if view.cancelExport() {
+		return
+	}
 	if view.loadCancel != nil {
 		view.loadCancel()
 		view.loadCancel = nil
-	}
-	if view.exportCancel != nil {
-		view.exportCancel()
-		view.exportCancel = nil
 	}
 	if view.cancel != nil {
 		view.cancel()
 	}
 	mainPages.RemovePage(pageNameERDExportConfirm)
 	mainPages.RemovePage(pageNameERDExportForm)
-	mainPages.RemovePage(pageNameERDExportStatus)
 	mainPages.RemovePage(pageNameERDView)
 	if view.home != nil && view.home.Tree != nil {
 		App.SetFocus(view.home.Tree)

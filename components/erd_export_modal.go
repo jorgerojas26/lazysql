@@ -19,7 +19,6 @@ import (
 const (
 	pageNameERDExportForm    = "ERDExportForm"
 	pageNameERDExportConfirm = "ERDExportConfirm"
-	pageNameERDExportStatus  = "ERDExportStatus"
 )
 
 func (view *erdGraphView) openExportDialog() {
@@ -103,26 +102,10 @@ func (view *erdGraphView) writeMermaid(path string, overwrite bool) {
 	ctx, cancel := context.WithCancel(view.ctx)
 	view.exportCancel = cancel
 	graph := view.graph
-	status := tview.NewModal().SetText("Writing Mermaid diagram…\nEsc to cancel").AddButtons([]string{"Cancel"})
-	cancelExport := func() {
-		cancel()
-		view.exportCancel = nil
-		mainPages.RemovePage(pageNameERDExportStatus)
-		mainPages.RemovePage(pageNameERDExportForm)
-		App.SetFocus(view.canvas)
-	}
-	status.SetDoneFunc(func(_ int, _ string) {
-		cancelExport()
-	})
-	status.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Key() == tcell.KeyEscape {
-			cancelExport()
-			return nil
-		}
-		return event
-	})
-	mainPages.AddPage(pageNameERDExportStatus, status, true, true)
-	App.SetFocus(status)
+	mainPages.RemovePage(pageNameERDExportForm)
+	App.SetFocus(view.canvas)
+	view.updateFooter("Writing Mermaid diagram… Esc: cancel")
+	App.ForceDraw()
 	go func() {
 		err := erd.WriteMermaidFile(ctx, path, graph, overwrite)
 		App.QueueUpdateDraw(func() {
@@ -131,23 +114,21 @@ func (view *erdGraphView) writeMermaid(path string, overwrite bool) {
 			}
 			cancel()
 			view.exportCancel = nil
-			mainPages.RemovePage(pageNameERDExportStatus)
 			if view.ctx.Err() != nil {
 				return
 			}
 			if errors.Is(err, os.ErrExist) && !overwrite {
 				view.confirmMermaidOverwrite(path)
+				view.updateFooter("File already exists; confirm overwrite")
+				App.ForceDraw()
 				return
 			}
 			if err != nil {
-				mainPages.RemovePage(pageNameERDExportForm)
 				view.updateFooter("Export failed: " + err.Error())
-				App.SetFocus(view.canvas)
+				App.ForceDraw()
 				return
 			}
-			mainPages.RemovePage(pageNameERDExportForm)
 			view.updateFooter("Mermaid saved: " + path)
-			App.SetFocus(view.canvas)
 			App.ForceDraw()
 		})
 	}()
@@ -161,7 +142,6 @@ func (view *erdGraphView) confirmMermaidOverwrite(path string) {
 			view.writeMermaid(path, true)
 			return
 		}
-		mainPages.RemovePage(pageNameERDExportForm)
 		App.SetFocus(view.canvas)
 	})
 	mainPages.AddPage(pageNameERDExportConfirm, modal, true, true)
